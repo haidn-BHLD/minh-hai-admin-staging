@@ -1,0 +1,122 @@
+// Staging only. Browser receives an opaque handle; GitHub credentials stay server-side.
+const userID = 338984463;
+const repository = 'haidn-BHLD/minh-hai-admin-staging';
+const repoID = 1519644566;
+const flow = '__Host-mh-flow';
+const sid = '__Host-mh-session';
+const ttl = 900;
+const secure = {
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com",
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'X-Robots-Tag': 'noindex, nofollow',
+};
+function reply(status, message, extras={}) {
+  return new Response(message,{status,headers:{...secure,'Content-Type':'text/plain; charset=utf-8',...extras}});
+}
+function cookie(res,name,value,maxAge) {
+  res.headers.append('Set-Cookie',name+'='+value+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age='+maxAge);
+  return res;
+}
+function read(req,name) {
+  const values=(req.headers.get('Cookie')||'').split(';').map(s=>s.trim()).filter(x=>x.startsWith(name+'='));
+  const v=values[0]?.slice(name.length+1);
+  return values.length===1 && /^[\w-]{43}$/.test(v||'') ? v : null;
+}
+const b64=b=>btoa(String.fromCharCode(...b)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const hash=async v=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));
+async function github(path,access) {
+  const r=await fetch('https://api.github.com'+path,{
+    headers:{Authorization:'Bearer '+access,Accept:'application/vnd.github+json','User-Agent':'MH-Admin-Staging'},
+    redirect:'error',signal:AbortSignal.timeout(7000)
+  });
+  if (!r.ok) throw new Error('permission unavailable');
+  return r.json();
+}
+export async function authorized(access,appID) {
+  const user=await github('/user',access);
+  if(user.id!==userID) return false;
+  const list=await github('/user/installations?per_page=2',access);
+  if(list.total_count!==1) return false;
+  const install=list.installations[0];
+  if(!Number.isSafeInteger(install.id) || install.app_id!==Number(appID) || install.account.id!==userID ||
+     install.repository_selection!=='selected' || install.suspended_at!=null ||
+     install.permissions?.contents!=='write' ||
+     Object.keys(install.permissions).some(k=>!['metadata','contents','actions'].includes(k) ||
+       (k!=='contents' && install.permissions[k]!=='read'))) return false;
+  const scope=await github('/user/installations/'+install.id+'/repositories?per_page=2',access);
+  if(scope.total_count!==1 || scope.repositories[0].id!==repoID) return false;
+  const data=await github('/repos/'+repository,access);
+  return data.id===repoID && data.full_name===repository && data.owner.id===userID &&
+    !data.archived && data.permissions?.push===true && data.default_branch==='staging';
+}
+
+export async function handle(req,env) {
+  const u=new URL(req.url);
+  if (!/^https:\/\/minh-hai-admin-staging\.[a-z0-9-]+\.workers\.dev$/.test(env.AUTH_ORIGIN||'') ||
+      u.origin!==env.AUTH_ORIGIN || !env.GITHUB_CLIENT_ID || !env.GITHUB_APP_ID ||
+      !env.GITHUB_CLIENT_SECRET || !env.SESSIONS) return reply(503,'Chưa sẵn sàng.');
+  const path=u.pathname;
+  const origin=req.headers.get('Origin');
+  if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
+    (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
+  const ref=async (kind,value)=>env.SESSIONS.getByName(kind+':'+await hash(value));
+  const redirect_uri=u.origin+'/auth/callback';
+  const client_id=env.GITHUB_CLIENT_ID;
+  if(req.method==='GET' && path==='/admin/') {
+    return reply(200,'<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin Studio · Staging</title><main><h1>Minh Hải Admin Studio</h1><p>Môi trường thử nghiệm · Chưa mở xuất bản</p><form method="post" action="/auth/login"><button>Đăng nhập GitHub</button></form><form method="post" action="/auth/logout"><button>Đăng xuất</button></form><a href="/api/session">Kiểm tra phiên</a></main></html>',{'Content-Type':'text/html; charset=utf-8'});
+  }
+  if(req.method==='POST' && path==='/auth/login') {
+    const key=random(),state=random(),verifier=random();
+    const params=new URLSearchParams({client_id,redirect_uri,state,code_challenge:await hash(verifier),code_challenge_method:'S256'});
+    await (await ref('flow',key)).save({state,verifier,until:Date.now()+300000});
+    return cookie(reply(303,null,{Location:'https://github.com/login/oauth/authorize?'+params}),flow,key,300);
+  }
+  if(req.method==='GET' && path==='/auth/callback') {
+    const key=read(req,flow);
+    const fail=()=>cookie(reply(403,'Không thể cấp phiên. Vui lòng đăng nhập lại.'),flow,'',0);
+    if(!key) return fail();
+    const record=await (await ref('flow',key)).take();
+    const q=u.searchParams;
+    if(!record || q.has('error') || q.getAll('state').length!==1 || q.getAll('code').length!==1 ||
+       record.state!==q.get('state') || !/^[A-Za-z0-9_-]{1,256}$/.test(q.get('code'))) return fail();
+    const r=await fetch('https://github.com/login/oauth/access_token',{
+      method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({client_id,client_secret:env.GITHUB_CLIENT_SECRET,code:q.get('code'),
+        redirect_uri,code_verifier:record.verifier}),redirect:'error',signal:AbortSignal.timeout(7000)
+    });
+    if(!r.ok) return fail();
+    const {access_token,expires_in}=await r.json();
+    if(!access_token || !Number.isSafeInteger(expires_in) || expires_in<60 || !await authorized(access_token,env.GITHUB_APP_ID)) return fail();
+    const prev=read(req,sid);
+    if(prev) await (await ref('session',prev)).take();
+    const id=random(),duration=Math.min(ttl,expires_in-30);
+    await (await ref('session',id)).save({access:access_token,until:Date.now()+duration*1000});
+    return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),flow,'',0),sid,id,duration);
+  }
+  const id=read(req,sid);
+  if(req.method==='POST' && path==='/auth/logout') {
+    if(id) await (await ref('session',id)).take();
+    const pending=read(req,flow);
+    if(pending) await (await ref('flow',pending)).take();
+    return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),sid,'',0),flow,'',0);
+  }
+  if(req.method==='GET' && path==='/api/session') {
+    const session=id && await (await ref('session',id)).current();
+    if(!session) return cookie(reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
+    if(!await authorized(session.access,env.GITHUB_APP_ID)) {
+      await (await ref('session',id)).take();
+      return cookie(reply(403,'Đã thu hồi quyền.'),sid,'',0);
+    }
+    return Response.json({environment:'staging',repository,expiresAt:session.until,publishing:false},{headers:secure});
+  }
+  return reply(404,'Không có chức năng này.');
+}
+
+export async function safeHandle(request,env) {
+  try {return await handle(request,env)}
+  catch {return reply(503,'Không xác minh được phiên. Thử lại sau.')}
+}

@@ -1,0 +1,9 @@
+.wrangler/
+.dev.vars*
+.env*
+*.pem
+*.key
+*.log
+node_modules/
+_site/
+__pycache__/

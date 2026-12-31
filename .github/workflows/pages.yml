@@ -1,0 +1,45 @@
+name: Isolated staging Pages
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: staging-pages
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository_id == '1519644566' && github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate synthetic data and generate only two fixed files
+        run: |
+          python3 -I scripts/build_fixture.py
+          tar --format=ustar -cf "$RUNNER_TEMP/artifact.tar" -C _site ./index.html ./version.json
+          test "$(tar -tf "$RUNNER_TEMP/artifact.tar")" = "$(printf './index.html\n./version.json')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

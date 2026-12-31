@@ -8,13 +8,13 @@ test('local-only OAuth protocol and denial cases, synthetic service responses',a
   const env={AUTH_ORIGIN:origin,GITHUB_CLIENT_ID:'fixture',GITHUB_APP_ID:'99',GITHUB_CLIENT_SECRET:crypto.randomUUID(),SESSIONS:{
     getByName(k){
       const current=()=>rows.get(k)?.until>Date.now()?rows.get(k):null;
-      return {save:v=>rows.set(k,v),current,take(){const v=current();rows.delete(k);return v}};
+      return {allow:()=>true,save:v=>rows.set(k,v),current,take(){const v=current();rows.delete(k);return v}};
     }
   }};
   const headers={Origin:origin,'Sec-Fetch-Site':'same-origin'};
   const send=(path,method='GET',h={},e=env)=>safeHandle(new Request(origin+path,{method,headers:h}),e);
   const session='/api/session',cb='/auth/callback',login='/auth/login';
-  assert.equal((await send('/admin/','GET',{},{})).status,503);
+  assert.equal((await send('/admin/','GET',{},{AUTH_ORIGIN:origin})).status,503);
   assert.equal((await send(login,'POST',{})).status,403);
   assert.equal((await send(login,'POST',{...headers,Origin:'https://other.invalid'})).status,403);
   assert.equal((await send('/api/publish','POST',headers)).status,404);

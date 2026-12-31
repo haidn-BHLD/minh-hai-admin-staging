@@ -19,5 +19,16 @@ export class Session extends DurableObject {
     });
   }
   async alarm() {await this.ctx.storage.deleteAll()}
+  // One fixed record per bucket. Never log or persist raw request IPs, cookies or OAuth codes.
+  async allow(limit) {
+    const minute=Math.floor(Date.now()/60000);
+    return this.ctx.storage.transaction(async t=>{
+      const previous=await t.get('bucket');
+      const used=previous?.minute===minute ? previous.used : 0;
+      if(used>=limit) return false;
+      await t.put('bucket',{minute,used:used+1});
+      return true;
+    });
+  }
 }
 export default {fetch:safeHandle};

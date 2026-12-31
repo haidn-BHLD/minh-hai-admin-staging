@@ -56,15 +56,36 @@ export async function authorized(access,appID) {
 
 export async function handle(req,env) {
   const u=new URL(req.url);
-  if (!/^https:\/\/minh-hai-admin-staging\.[a-z0-9-]+\.workers\.dev$/.test(env.AUTH_ORIGIN||'') ||
-      u.origin!==env.AUTH_ORIGIN || !env.GITHUB_CLIENT_ID || !env.GITHUB_APP_ID ||
-      !env.GITHUB_CLIENT_SECRET || !env.SESSIONS) return reply(503,'Chưa sẵn sàng.');
+  const callback=env.AUTH_ORIGIN+'/auth/callback';
+  if (u.origin!==env.AUTH_ORIGIN ||
+      !/^https:\/\/minh-hai-admin-staging\.[a-z0-9-]+\.workers\.dev$/.test(u.origin))
+    return reply(403,'Sai địa chỉ dịch vụ.');
+  const configured=Boolean(env.SESSIONS && env.GITHUB_CLIENT_SECRET &&
+    env.GITHUB_CLIENT_ID && /^\d+$/.test(env.GITHUB_APP_ID));
+  if(req.method==='GET' && u.pathname==='/health'){
+    return Response.json({environment:'staging',repository_id:repoID,callback,
+      publishing:false,auth:configured?'configured_unverified':'not_configured'},{headers:secure});
+  }
+  if(!configured){
+    if(req.method==='GET' && u.pathname==='/admin/') return reply(503,
+      'Minh Hải Admin Studio · Thử nghiệm. Đang chờ cấu hình GitHub App. Chưa thể đăng nhập hoặc xuất bản.');
+    return reply(503,'Chưa cấu hình GitHub App.');
+  }
   const path=u.pathname;
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
+  if ((path==='/auth/login' && req.method==='POST') ||
+      (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
+      (path==='/api/session' && req.method==='GET' && read(req,sid)) ||
+      (path==='/auth/logout' && req.method==='POST' && (read(req,sid)||read(req,flow)))) {
+    // Hard cap before allocating random per-login objects or calling GitHub.
+    const cap=path==='/auth/login'?10:path==='/api/session'?12:20;
+    const allowed=await env.SESSIONS.getByName('limit:'+path).allow(cap);
+    if(!allowed) return reply(429,'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',{'Retry-After':'60'});
+  }
   const ref=async (kind,value)=>env.SESSIONS.getByName(kind+':'+await hash(value));
-  const redirect_uri=u.origin+'/auth/callback';
+  const redirect_uri=callback;
   const client_id=env.GITHUB_CLIENT_ID;
   if(req.method==='GET' && path==='/admin/') {
     return reply(200,'<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin Studio · Staging</title><main><h1>Minh Hải Admin Studio</h1><p>Môi trường thử nghiệm · Chưa mở xuất bản</p><form method="post" action="/auth/login"><button>Đăng nhập GitHub</button></form><form method="post" action="/auth/logout"><button>Đăng xuất</button></form><a href="/api/session">Kiểm tra phiên</a></main></html>',{'Content-Type':'text/html; charset=utf-8'});

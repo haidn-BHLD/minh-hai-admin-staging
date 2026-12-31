@@ -25,11 +25,11 @@ test('local-only OAuth protocol and denial cases, synthetic service responses',a
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     if(!network) throw Error('offline');
     const target=new URL(url);
-    assert.equal(init.redirect,'error');
+    assert.equal(init.redirect,'manual');
     if(target.hostname==='github.com' && target.pathname==='/login/oauth/access_token'){
-      const verifier=init.body.get('code_verifier');
+      const verifier=new URLSearchParams(init.body).get('code_verifier');
       assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url'),challenge);
-      assert.equal(init.body.get('redirect_uri'),origin+cb);
+      assert.equal(new URLSearchParams(init.body).get('redirect_uri'),origin+cb);
       return Response.json({access_token:githubSession,expires_in:28800});
     }
     assert.equal(target.hostname,'api.github.com');
@@ -51,7 +51,7 @@ test('local-only OAuth protocol and denial cases, synthetic service responses',a
     assert.equal(url.searchParams.get('code_challenge_method'),'S256');
     challenge=url.searchParams.get('code_challenge');
     const h={cookie:start.headers.get('Set-Cookie').split(';')[0]};
-    return {path:cb+'?code=example&state='+url.searchParams.get('state'),h};
+    return {path:cb+'?iss=https%3A%2F%2Fgithub.com%2Flogin%2Foauth&code=example&state='+url.searchParams.get('state'),h};
   }
   const done=({path,h})=>send(path,'GET',h);
   const attempt=async()=>done(await begin());

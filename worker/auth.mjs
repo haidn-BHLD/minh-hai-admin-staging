@@ -1,3 +1,4 @@
+import {loginScreen,css} from './login.mjs';
 // Staging only. Browser receives an opaque handle; GitHub credentials stay server-side.
 const userID = 338984463;
 const repository = 'haidn-BHLD/minh-hai-admin-staging';
@@ -6,7 +7,7 @@ const flow = '__Host-mh-flow';
 const sid = '__Host-mh-session';
 const ttl = 900;
 const secure = {
-  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com",
+  'Content-Security-Policy': "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com",
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
@@ -40,15 +41,15 @@ export async function authorized(access,appID) {
   const user=await github('/user',access);
   if(user.id!==userID) return false;
   const list=await github('/user/installations?per_page=2',access);
-  if(list.total_count!==1) return false;
+  if(list.total_count!==1 || list.installations?.length!==1) return false;
   const install=list.installations[0];
   if(!Number.isSafeInteger(install.id) || install.app_id!==Number(appID) || install.account.id!==userID ||
      install.repository_selection!=='selected' || install.suspended_at!=null ||
-     install.permissions?.contents!=='write' ||
+     install.permissions?.contents!=='write' || install.permissions.actions!=='read' || install.permissions.metadata!=='read' ||
      Object.keys(install.permissions).some(k=>!['metadata','contents','actions'].includes(k) ||
        (k!=='contents' && install.permissions[k]!=='read'))) return false;
   const scope=await github('/user/installations/'+install.id+'/repositories?per_page=2',access);
-  if(scope.total_count!==1 || scope.repositories[0].id!==repoID) return false;
+  if(scope.total_count!==1 || scope.repositories?.length!==1 || scope.repositories[0].id!==repoID) return false;
   const data=await github('/repos/'+repository,access);
   return data.id===repoID && data.full_name===repository && data.owner.id===userID &&
     !data.archived && data.permissions?.push===true && data.default_branch==='staging';
@@ -66,6 +67,7 @@ export async function handle(req,env) {
     return Response.json({environment:'staging',repository_id:repoID,callback,
       publishing:false,auth:configured?'configured_unverified':'not_configured'},{headers:secure});
   }
+  if(req.method==='GET' && u.pathname==='/admin/access.css') return reply(200,css,{'Content-Type':'text/css; charset=utf-8'});
   if(!configured){
     if(req.method==='GET' && u.pathname==='/admin/') return reply(503,
       'Minh Hải Admin Studio · Thử nghiệm. Đang chờ cấu hình GitHub App. Chưa thể đăng nhập hoặc xuất bản.');
@@ -77,19 +79,19 @@ export async function handle(req,env) {
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
   if ((path==='/auth/login' && req.method==='POST') ||
       (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
-      (path==='/api/session' && req.method==='GET' && read(req,sid)) ||
+      ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid)) ||
       (path==='/auth/logout' && req.method==='POST' && (read(req,sid)||read(req,flow)))) {
     // Hard cap before allocating random per-login objects or calling GitHub.
-    const cap=path==='/auth/login'?10:path==='/api/session'?12:20;
+    const cap=path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
     const allowed=await env.SESSIONS.getByName('limit:'+path).allow(cap);
     if(!allowed) return reply(429,'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',{'Retry-After':'60'});
   }
   const ref=async (kind,value)=>env.SESSIONS.getByName(kind+':'+await hash(value));
   const redirect_uri=callback;
   const client_id=env.GITHUB_CLIENT_ID;
-  if(req.method==='GET' && path==='/admin/') {
-    return reply(200,'<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Admin Studio · Staging</title><main><h1>Minh Hải Admin Studio</h1><p>Môi trường thử nghiệm · Chưa mở xuất bản</p><form method="post" action="/auth/login"><button>Đăng nhập GitHub</button></form><form method="post" action="/auth/logout"><button>Đăng xuất</button></form><a href="/api/session">Kiểm tra phiên</a></main></html>',{'Content-Type':'text/html; charset=utf-8'});
-  }
+  const screen=verified=>reply(200,loginScreen(verified),{
+    'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin'
+  });
   if(req.method==='POST' && path==='/auth/login') {
     const key=random(),state=random(),verifier=random();
     const params=new URLSearchParams({client_id,redirect_uri,state,code_challenge:await hash(verifier),code_challenge_method:'S256'});
@@ -98,7 +100,8 @@ export async function handle(req,env) {
   }
   if(req.method==='GET' && path==='/auth/callback') {
     const key=read(req,flow);
-    const fail=()=>cookie(reply(403,'Không thể cấp phiên. Vui lòng đăng nhập lại.'),flow,'',0);
+    const fail=(message='Phiên xác thực hết hạn hoặc phản hồi không hợp lệ.')=>
+      cookie(reply(403,message+' Quay lại /admin/ để thử lại.'),flow,'',0);
     if(!key) return fail();
     const record=await (await ref('flow',key)).take();
     const q=u.searchParams;
@@ -111,7 +114,9 @@ export async function handle(req,env) {
     });
     if(!r.ok) return fail();
     const {access_token,expires_in}=await r.json();
-    if(!access_token || !Number.isSafeInteger(expires_in) || expires_in<60 || !await authorized(access_token,env.GITHUB_APP_ID)) return fail();
+    if(!access_token) return fail('GitHub chưa cấp thông tin phiên.');
+    if(!Number.isSafeInteger(expires_in) || expires_in<60) return fail('Cần bật thời hạn token trong GitHub App.');
+    if(!await authorized(access_token,env.GITHUB_APP_ID)) return fail('Tài khoản, phạm vi cài đặt hoặc quyền GitHub App chưa đúng. Không cấp phiên.');
     const prev=read(req,sid);
     if(prev) await (await ref('session',prev)).take();
     const id=random(),duration=Math.min(ttl,expires_in-30);
@@ -125,14 +130,17 @@ export async function handle(req,env) {
     if(pending) await (await ref('flow',pending)).take();
     return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),sid,'',0),flow,'',0);
   }
-  if(req.method==='GET' && path==='/api/session') {
+  if(req.method==='GET' && (path==='/api/session' || path==='/admin/')) {
     const session=id && await (await ref('session',id)).current();
-    if(!session) return cookie(reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
+    if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
     if(!await authorized(session.access,env.GITHUB_APP_ID)) {
       await (await ref('session',id)).take();
       return cookie(reply(403,'Đã thu hồi quyền.'),sid,'',0);
     }
-    return Response.json({environment:'staging',repository,expiresAt:session.until,publishing:false},{headers:secure});
+    if(path==='/admin/') return screen(true);
+    return Response.json({environment:'staging',appID:Number(env.GITHUB_APP_ID),repository,
+      repositoryID:repoID,repositoryCount:1,access:'selected',userID,permissions:{contents:'write',actions:'read',metadata:'read'},
+      checkedAt:new Date().toISOString(),expiresAt:new Date(session.until).toISOString(),publishing:false},{headers:secure});
   }
   return reply(404,'Không có chức năng này.');
 }

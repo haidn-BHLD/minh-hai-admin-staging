@@ -37,7 +37,7 @@ test('local-only OAuth protocol and denial cases, synthetic service responses',a
     const id=1519644566;
     const data={
       '/user':{id:user},
-      '/user/installations':{total_count:1,installations:[{id:1,app_id:99,account:{id:338984463},repository_selection:'selected',permissions:{contents:'write',metadata:'read'}}]},
+      '/user/installations':{total_count:1,installations:[{id:1,app_id:99,account:{id:338984463},repository_selection:'selected',permissions:{contents:'write',actions:'read',metadata:'read'}}]},
       '/user/installations/1/repositories':{total_count:many?2:1,repositories:[{id}]},
       '/repos/haidn-BHLD/minh-hai-admin-staging':{id,full_name:'haidn-BHLD/minh-hai-admin-staging',owner:{id:338984463},default_branch:'staging',permissions:{push:canWrite}}
     };

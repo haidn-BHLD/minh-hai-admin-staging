@@ -14,3 +14,5 @@ new_sqlite_classes = ["Session"]
 
 [vars]
 AUTH_ORIGIN = "https://minh-hai-admin-staging.haidn-8f7.workers.dev"
+GITHUB_APP_ID = "6484450"
+GITHUB_CLIENT_ID = "Iv23licg0xF1JRpXT4Hz"

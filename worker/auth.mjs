@@ -110,8 +110,8 @@ export async function handle(req,env) {
     (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish"]
       .includes(path)&&req.method==="POST"));
   const editorFile=/^\/admin\/workspace\/(?:workspace|media-picker|site-editor|component-panel)\.(?:css|js)$/.test(path);
-  const rendererFile=/^\/(?:foundation|preview-foundation|preview-site|studio-layout|studio-components|design-system|home-showcase|theme|styles)\.(?:js|css)$/.test(path);
-  const previewPage=path==="/preview-design/";
+  const rendererFile=/^\/(?:foundation|preview-foundation|preview-site|studio-layout|studio-components|design-system|home-showcase|theme|styles|preview-script|preview-category-page|preview-product-detail|preview-brands)\.(?:js|css)$/.test(path);
+  const previewPage=/^\/preview-design\/(?:catalog\/|category\/|product\/|brands\/)?$/.test(path);
   const workspacePage=path==="/admin/workspace/";
   const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&(
     editorFile||rendererFile||previewPage||workspacePage||path==="/catalog-model.mjs"||
@@ -230,7 +230,7 @@ async function assetResponse(req,env){
   const page=await env.ASSETS.fetch(req);
   const headers=new Headers(page.headers);
   for(const [key,value] of Object.entries(secure))headers.set(key,value);
-  const preview=new URL(req.url).pathname==="/preview-design/";
+  const preview=new URL(req.url).pathname.startsWith("/preview-design/");
   const policy=secure["Content-Security-Policy"].replace("frame-ancestors 'none'",preview?"frame-ancestors 'self'":"frame-ancestors 'none'");
   if(preview)headers.set("X-Frame-Options","SAMEORIGIN");
   headers.set("Content-Security-Policy",policy+"; script-src 'self'; img-src 'self' data: https://haidn-bhld.github.io; connect-src 'self'; font-src 'self'; frame-src 'self' https://www.google.com; media-src 'self' https:");

@@ -259,7 +259,16 @@
     let designScope = "global", designTheme = "light";
     const designDevice = () => devices[device][1] <= 680 ? "mobile" : devices[device][1] <= 1024 ? "tablet" : "base";
     let websiteURL=new URL("?mh-preview=1",previewURL);
-    const pages=new Map([["home",["Trang chủ","./"]]]);
+    const pages=new Map([["home",["Trang chủ","./"]],["catalog",["Tất cả sản phẩm","catalog/"]],
+      ["brands",["Thương hiệu","brands/"]]]);
+    const categoryPath=c=>"category/?category="+encodeURIComponent(c.key);
+    const productPath=p=>"product/?sp="+encodeURIComponent(p.slug);
+    if(catalog.categories.length)pages.set("category",["Mẫu danh mục",categoryPath(catalog.categories[0])]);
+    if(catalog.products.length)pages.set("product",["Mẫu sản phẩm",productPath(catalog.products[0])]);
+    for(const c of catalog.categories)pages.set("category:"+c.key,[c.name,categoryPath(c)]);
+    for(const p of catalog.products)pages.set("product:"+p.id,[p.name,productPath(p)]);
+    for(const brand of new Set(catalog.products.map(p=>p.brand).filter(Boolean)))
+      pages.set("brand:"+brand,[brand,"catalog/?brand="+encodeURIComponent(brand)]);
     let pageKey = "home";
     const categoryKey = () => pageKey.startsWith("category:") ? pageKey.slice(9) : "";
     const isCategory = () => pageKey === "category" || !!categoryKey();

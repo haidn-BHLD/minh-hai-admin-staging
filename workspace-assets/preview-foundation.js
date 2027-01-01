@@ -28,7 +28,7 @@
   }
 
   // Read a single version per page. Normal customer requests never read draft storage.
-  const snapshot = preview ? draft() : {};
+  const snapshot = preview && params.get("mh-catalog-draft")==="1" ? draft() : {};
   let sourcePromise;
   const snapshotResponse=()=>sourcePromise||=fetch("/api/workspace/site",{cache:"no-store"});
   async function request(path, options) {

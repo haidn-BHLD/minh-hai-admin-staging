@@ -9,7 +9,7 @@ const read=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const sha=/^[0-9a-f]{40}$/;
 const {GITHUB_SHA:trusted,GITHUB_REF:ref,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:event,BASE:base,CANDIDATE:revision}=process.env;
 const contentBaseline="8bc64d139b2e087bc91c061709b7e5b5e86e3fd3";
-const renderer="c5febe8b0d1a64a3bda5d3922c94c2caf28f6bce";
+const renderer="b1c1a6338e63e4e95632dcc4eba745235aedcabe";
 const prefix="/minh-hai-admin-staging/";
 const head=name=>read("rev-parse","origin/"+name).toString().trim();
 if(repo!=="haidn-BHLD/minh-hai-admin-staging"||ref!=="refs/heads/staging"||event!=="repository_dispatch"||
@@ -47,6 +47,7 @@ const documentRoot="https://haidn-bhld.github.io"+prefix;
 const escape=value=>String(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
   .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const sitemap=new Set();
+const audit=[];
 function absolute(path) {
   const url=new URL(String(path).replace(/^\//,""),documentRoot);
   if(url.protocol!=="https:"||url.username||url.password||url.port)throw new Error("Invalid metadata link.");
@@ -80,6 +81,8 @@ function template(section, output, options={}) {
   if(!html.includes("data-published"))throw new Error("Invalid renderer shell.");
   write(output,html);
   if(include&&canonical===route)sitemap.add(route);
+  audit.push({url:route,canonical,title,hasExplicitTitle:Boolean(seo.title),hasExplicitDescription:Boolean(seo.description),
+    hasImage:Boolean(share),included:include&&canonical===route,indexable:false});
 }
 template("","index.html",{seo:data.site.seo,name:data.site.hero.title,description:data.site.hero.description,image:data.site.hero.image});
 template("catalog","san-pham/index.html",{name:"Sản phẩm"});
@@ -119,6 +122,7 @@ for(const profile of data.site.brands||[]) {
 write("404.html",'<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Không tìm thấy trang</title><h1>Không tìm thấy trang</h1><a href="'+prefix+'">Về trang chủ</a></html>');
 write("sitemap.xml",'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
   [...sitemap].sort().map(url=>"<url><loc>"+escape(url)+"</loc></url>").join("")+"</urlset>\n");
+write("seo-report.json",JSON.stringify({environment:"staging",sha:revision,indexable:false,pages:audit}));
 write("robots.txt","User-agent: *\nDisallow: /\nSitemap: "+documentRoot+"sitemap.xml\n");
 writeFileSync("_site/version.json",JSON.stringify({environment:"staging",mode:"workspace-v1",sha:revision,
   trusted_sha:trusted,renderer_sha:renderer,html_sha256:hashes["index.html"],media,files:hashes}),{flag:"wx"});

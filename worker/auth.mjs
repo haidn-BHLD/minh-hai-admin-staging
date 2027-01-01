@@ -1,3 +1,4 @@
+import {workspacePublishing} from "./workspace-publish.mjs";
 import {publishing} from './publish.mjs';
 import {revoke} from './revoke.mjs';
 import {loginScreen,css} from './login.mjs';
@@ -86,7 +87,8 @@ export async function handle(req,env) {
   if (u.origin!==env.AUTH_ORIGIN ||
       !/^https:\/\/minh-hai-admin-staging\.[a-z0-9-]+\.workers\.dev$/.test(u.origin))
     return reply(403,'Sai địa chỉ dịch vụ.');
-  const publishingEnabled=env.PUBLISH_MODE==='fixture-v1' && env.GITHUB_APP_ID==='6484450' && env.GITHUB_CLIENT_ID==='Iv23licg0xF1JRpXT4Hz';
+  const workspaceMode=env.PUBLISH_MODE==='workspace-v1' && /^[a-f0-9]{40}$/.test(env.WORKSPACE_GATE_SHA||'');
+  const publishingEnabled=(workspaceMode || env.PUBLISH_MODE==='fixture-v1') && env.GITHUB_APP_ID==='6484450' && env.GITHUB_CLIENT_ID==='Iv23licg0xF1JRpXT4Hz';
   const configured=Boolean(env.SESSIONS && env.GITHUB_CLIENT_SECRET &&
     env.GITHUB_CLIENT_ID && /^\d+$/.test(env.GITHUB_APP_ID));
   if(req.method==='GET' && u.pathname==='/health'){
@@ -187,7 +189,8 @@ export async function handle(req,env) {
     if(!await active()) return cookie(reply(401,'Phiên không còn hiệu lực.'),sid,'',0);
     if(publishRoute) {
       const claim=()=>env.SESSIONS.getByName('limit:content-staging-write').allow(1);
-      const result=await publishing(req,session.access,active,claim);
+      const result=workspaceMode ? await workspacePublishing(req,env,session.access,active,claim)
+        : await publishing(req,session.access,active,claim);
       return screen(true,result.html,result.status);
     }
     if(path==='/admin/') return screen(true);

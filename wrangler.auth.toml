@@ -17,4 +17,6 @@ AUTH_ORIGIN = "https://minh-hai-admin-staging.haidn-8f7.workers.dev"
 GITHUB_APP_ID = "6484450"
 GITHUB_CLIENT_ID = "Iv23licg0xF1JRpXT4Hz"
 
-PUBLISH_MODE = "fixture-v1"
+PUBLISH_MODE = "workspace-v1"
+
+WORKSPACE_GATE_SHA = "8bc64d139b2e087bc91c061709b7e5b5e86e3fd3"

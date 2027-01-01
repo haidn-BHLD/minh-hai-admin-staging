@@ -4,19 +4,22 @@
   const key = "minh-hai-staging-media-v1";
   const pattern = /^assets\/products\/draft-[a-f0-9]{64}\.(png|jpg|webp)$/;
   function read() {
-    try { return JSON.parse(localStorage.getItem(key)) || {}; }
-    catch { return {}; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(saved?.versions)) return saved.versions;
+      return saved?.base && Array.isArray(saved.images) ? [saved] : [];
+    }
+    catch { return []; }
   }
   function list(base) {
-    const saved = read();
-    return saved.base === base && Array.isArray(saved.images) ? saved.images : [];
+    return read().find(version => version.base === base)?.images || [];
   }
   function imageURL(path) {
     if (typeof path !== "string") return "";
     const normalized = path.replace(/^\//, "");
     const match = pattern.exec(normalized);
     if (!match) return "";
-    const image = read().images?.find(record => record.path === normalized);
+    const image = read().flatMap(version => version.images).find(record => record.path === normalized);
     if (!image || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.contents)) return "";
     return "data:image/" + (match[1] === "jpg" ? "jpeg" : match[1]) + ";base64," + image.contents;
   }
@@ -55,7 +58,9 @@
       if (!images.some(image => image.path === result.path)) {
         if (images.length >= 2) throw new Error("Mỗi SHA gốc hỗ trợ tối đa hai ảnh mới.");
         try {
-          localStorage.setItem(key, JSON.stringify({ base, images: [...images, { ...entry, path: result.path }] }));
+          const versions = read().filter(version => version.base !== base);
+          versions.push({ base, images: [...images, { ...entry, path: result.path, name: file.name }] });
+          localStorage.setItem(key, JSON.stringify({ versions }));
         } catch { throw new Error("Trình duyệt không còn chỗ để lưu ảnh nháp."); }
       }
     }

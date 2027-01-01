@@ -72,7 +72,8 @@ export async function catalogRequest(req,env,access,active,claim){
     const previous=await validateSnapshot(current);
     if(!draft){
       const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
-      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media});
+      const mediaSizes=Object.fromEntries(media.map(path=>[path,current.get(path).byteLength]));
+      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media,mediaSizes});
     }
     if(mediaOnly){
       const image=await workspaceImage(draft.media[0]);

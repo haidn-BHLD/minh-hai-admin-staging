@@ -92,10 +92,15 @@
         refresh();
       });
       const info = node("small");
-      const record = { path, label, choice, image, keywords: new Set([searchable(label), searchable(path)]) };
+      const record = { path, label, choice, image, usages: new Set(), keywords: new Set([searchable(label), searchable(path)]) };
       choice.append(image, node("span", label), info);
       image.addEventListener("load", () => {
-        info.textContent = image.naturalWidth + " × " + image.naturalHeight;
+        const normalized = path.replace(/^\//,"");
+        const draft = window.MHMediaDraft.list(window.MHWorkspaceSnapshot?.base).find(item => item.path === normalized);
+        const size = draft ? draft.contents.length * 3 / 4 - (draft.contents.match(/=+$/)?.[0].length || 0)
+          : window.MHWorkspaceSnapshot?.mediaSizes?.[normalized];
+        info.textContent = image.naturalWidth + " × " + image.naturalHeight
+          + (size ? " · " + new Intl.NumberFormat("vi", { maximumFractionDigits: 1 }).format(size / 1024) + " KiB" : "");
         if (selected === url) refresh();
       });
       image.addEventListener("error", () => {
@@ -108,17 +113,16 @@
       grid.append(choice);
     }
 
-    function collect(data) {
-      if (!data || typeof data !== "object") return;
-      const title = data.image_alt || data.alt || data.name || data.title || data.label;
-      for (const [key, value] of Object.entries(data)) {
-        if (/^(?:src|image|logo|poster|background_image|og_image|share_image|thumbnail)$/.test(key)) register(value, title);
-        else if (key === "images" && Array.isArray(value)) value.forEach(item => typeof item === "string" ? register(item, title) : collect(item));
-        else if (value && typeof value === "object") collect(value);
+    function collect(data, area) {
+      if (typeof data === "string") {
+        const record = [...entries.values()].find(item => item.path.replace(/^\//,"") === data.replace(/^\//,""));
+        record?.usages.add(area);
+      } else if (data && typeof data === "object") {
+        Object.values(data).forEach(value => collect(value, area));
       }
     }
 
-    let notice = "Đang đọc dữ liệu…";
+    let notice = "";
     function refresh() {
       const search = searchable(filter.value.trim());
       let total = 0;
@@ -130,12 +134,18 @@
       status.textContent = (total ? total + " ảnh" : "Không tìm thấy ảnh phù hợp.") + (notice ? " · " + notice : "");
       const active = entries.get(selected);
       confirm.disabled = !active?.image.naturalWidth || active.choice.disabled;
-      selection.textContent = active?.label || "Chưa chọn ảnh";
+      selection.textContent = active
+        ? active.label + (active.usages.size ? " · Đang dùng tại " + [...active.usages].join(", ") : "")
+        : "Chưa chọn ảnh";
     }
     filter.addEventListener("input", refresh);
     for (const path of window.MHWorkspaceSnapshot?.media||[]) register(path,path.split("/").at(-1));
     const base = window.MHWorkspaceSnapshot?.base;
-    for (const image of window.MHMediaDraft.list(base)) register(image.path, "Ảnh nháp");
+    for (const image of window.MHMediaDraft.list(base)) register(image.path, image.name || "Ảnh nháp");
+    const snapshot = window.MHWorkspaceSnapshot;
+    collect(snapshot?.site, "website");
+    snapshot?.products?.forEach(product => collect(product, product.name || "sản phẩm"));
+    snapshot?.categories?.forEach(category => collect(category, category.name || "danh mục"));
     upload.disabled = !base;
     upload.addEventListener("change", async () => {
       const file = upload.files[0];

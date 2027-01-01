@@ -208,13 +208,14 @@ function thumbnail(product, compact) {
   if (product.image) {
     try {
       const url = new URL(product.image.replace(/^\//,""),pagesRoot);
-      if (url.origin===pagesRoot.origin&&url.pathname.startsWith(pagesRoot.pathname)) {
+      const pending = window.MHMediaDraft.imageURL(product.image);
+      if (pending || (url.origin===pagesRoot.origin&&url.pathname.startsWith(pagesRoot.pathname))) {
         const img = node("img");
         img.alt = "";
         img.loading = "lazy";
         img.addEventListener("load", () => { fallback.hidden = true; });
         img.addEventListener("error", () => img.remove());
-        img.src = url;
+        img.src = pending || url;
         holder.append(img);
       }
     } catch {}

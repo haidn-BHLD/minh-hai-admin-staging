@@ -27,6 +27,7 @@ const sections = {
 };
 let products, categories, catalogBase, storedDraftRaw, draft, sourceChanged;
 let editing, copyTemplate, initialForm, toastTimer, undoFocus;
+let galleryDraft=[], specificationDraft=[];
 let categoryEditing, initialCategoryForm, categoryFocus, categoryQuery = "";
 const view = { query: "", category: "", layout: "table", missingImage: false, sort: "original" };
 
@@ -212,7 +213,8 @@ function exportDraft(collection) {
 }
 
 function formSnapshot(form) {
-  return JSON.stringify([...new FormData(form)]);
+  const extra=form.id==="product-form"?[galleryDraft,specificationDraft]:[];
+  return JSON.stringify([[...new FormData(form)],...extra]);
 }
 
 function showFormError(form, message) {
@@ -386,7 +388,8 @@ function publishControls() {
       };
       const checked=await post("check");
       if(checked.valid!==true||checked.base!==sha)throw new Error("Kết quả kiểm tra không khớp bản nháp.");
-      if(!confirm("Xuất bản staging "+checked.products+" sản phẩm và "+checked.categories+" danh mục từ SHA "+sha.slice(0,7)+"?"))return;
+      const removals=checked.removed?.length?" Gỡ "+checked.removed.length+" ảnh: "+checked.removed.map(path=>path.split("/").at(-1)).join(", ")+".":"";
+      if(!confirm("Xuất bản staging "+checked.products+" sản phẩm và "+checked.categories+" danh mục từ SHA "+sha.slice(0,7)+"?"+removals))return;
       if(captured!==localStorage.getItem(storeKey))throw new Error("Bản nháp đã đổi ở tab khác.");
       const result=await post("publish");
       notify((result.status==="queued"?"Đã commit và gửi triển khai ":"Đã commit, cần kiểm tra triển khai ")+result.sha.slice(0,7));
@@ -400,14 +403,59 @@ function publishControls() {
   return controls;
 }
 
-function imagePicker(editor) {
-  const input = editor.elements.image;
-  const holder = editor.querySelector("[data-image-picker]");
-  const update = path => {
-    input.value = path;
-    const choose = button(path ? "Đổi ảnh" : "Chọn ảnh", () => window.MHData.pickImage(input.value, update));
-    holder.replaceChildren(thumbnail({image: path}, true), choose);
-    if (path) holder.append(button("Gỡ ảnh", () => update("")));
+function frameControls(record={},field,label) {
+  const details=node("details","","wide");
+  details.append(node("summary",label));
+  const fitChoices=[["","Theo thiết kế"],["cover","Phủ kín"],["contain","Giữ toàn ảnh"]];
+  const ratios=[["","Theo thiết kế"],["1:1","Vuông"],["4:3","4:3"],["3:2","3:2"],["16:9","16:9"]];
+  for(const [key,title,items] of [["fit","Kiểu vừa ảnh",fitChoices],["ratio","Tỷ lệ khung",ratios]]){
+    const control=node("select");
+    control.name=field+"_"+key;
+    control.append(...items.map(([value,text])=>new Option(text,value)));
+    control.value=record[key]||"";
+    const wrapper=node("label",title);
+    wrapper.append(control);
+    details.append(wrapper);
+  }
+  for(const [key,label] of [["x","Điểm lấy nét ngang (%)"],["y","Điểm lấy nét dọc (%)"]]){
+    const input=node("input");
+    input.type="number";
+    input.min="0"; input.max="100"; input.step="1";
+    input.placeholder="Mặc định";
+    input.name=field+"_"+key;
+    input.value=record[key]??"";
+    const wrapper=node("label",label);
+    wrapper.append(input);
+    details.append(wrapper);
+  }
+  return details;
+}
+
+function saveFrames(item,fields,names) {
+  for(const field of names){
+    const frame={};
+    for(const key of ["fit","ratio","x","y"]){
+      const value=fields.get(field+"_"+key);
+      if(value&&(key==="x"||key==="y")) frame[key]=Number(value);
+      else if(value) frame[key]=value;
+    }
+    if(Object.keys(frame).length) item[field]=frame;
+    else delete item[field];
+  }
+}
+
+function imagePicker(editor,record={}) {
+  const input=editor.elements.image;
+  const holder=editor.querySelector("[data-image-picker]");
+  const preview=node("div");
+  const fields=[frameControls(record.image_frame,"image_frame","Khung ảnh danh sách")];
+  if (editor===form) fields.push(frameControls(record.detail_image_frame,"detail_image_frame","Khung ảnh trang chi tiết"));
+  holder.replaceChildren(preview,...fields);
+  const update=path=>{
+    input.value=path;
+    const choose=button(path?"Đổi ảnh":"Chọn ảnh",()=>window.MHData.pickImage(input.value,update));
+    preview.replaceChildren(thumbnail({image:path},true),choose);
+    if(path) preview.append(button("Bỏ ảnh khỏi bản ghi",()=>update("")));
   };
   update(input.value);
 }
@@ -700,7 +748,7 @@ function openCategoryEditor(category = null, copy = null) {
   const groups = new Set(categories.map(item => item.type_label).filter(Boolean));
   document.getElementById("custom-groups").replaceChildren(...Array.from(groups, value => new Option(value, value)));
   syncTypeLabel();
-  imagePicker(categoryForm);
+  imagePicker(categoryForm,current);
   for (const position of ["home", "menu", "filter"]) fields[`show_${position}`].checked = current.placements?.[position] !== false;
   fields.key.readOnly = Boolean(category);
   fields.key.dataset.manual = "";
@@ -767,6 +815,7 @@ categoryForm.addEventListener("submit", event => {
     filter: fields.get("filter").trim(), description: fields.get("description").trim(),
   };
   saveSEOFields(nextCategory, fields);
+  saveFrames(nextCategory,fields,["image_frame"]);
   if (!nextCategory.path && !nextCategory.slug) nextCategory.slug = catalogSlug(categoryEditing?.name) || key;
   if (!categoryEditing && categories.some(item => !item.path &&
       catalogSlug(item.slug || item.name || item.key) === nextCategory.slug)) {
@@ -844,10 +893,12 @@ function mediaLibrary() {
       item.append(node("p",sources?.size ? "Đang dùng tại "+[...sources].join(", ") : "Chưa thấy vị trí sử dụng"));
       if (image.live) {
         const remove=button(queued.has(path)?"Giữ lại ảnh":"Gỡ ở lần xuất bản tới",()=>{
+          if(sources?.size&&!queued.has(path)&&
+            !confirm("Ảnh đang được sử dụng. Chỉ có thể gỡ khi bản xuất bản đã thay thế hoặc bỏ tất cả tham chiếu. Đưa ảnh vào danh sách chờ?")) return;
           try { window.MHMediaDraft.toggleRemoval(baseSHA,path); render(); }
           catch { notify("Không lưu được lựa chọn gỡ ảnh."); }
         });
-        remove.disabled=sourceChanged || Boolean(sources?.size&&!queued.has(path));
+        remove.disabled=sourceChanged;
         item.append(remove);
       }
       list.append(item);
@@ -888,7 +939,12 @@ function seoCenter() {
     row.append(studioLink(item.name,item.link),node("p",issues.join(" · ")||"Có tiêu đề và mô tả SEO riêng"),item.edit);
     list.append(row);
   }
-  panel.append(list);
+  const linkIssues=window.MHWorkspaceSnapshot.linkIssues||[];
+  const links=node("ul");
+  for(const issue of linkIssues)links.append(node("li",issue.field+" · "+issue.reason+" · "+issue.target));
+  panel.append(node("h3","Liên kết nội bộ của bản đang phục vụ"),
+    node("p",linkIssues.length?linkIssues.length+" liên kết cần kiểm tra":"Không phát hiện liên kết hỏng trong các trường đã kiểm tra."),
+    links,list);
   main.append(panel);
 }
 
@@ -1012,6 +1068,73 @@ function render() {
   else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList, "thuong-hieu": brandList, "thu-vien": mediaLibrary, seo: seoCenter, "ban-nhap": namedDrafts, "an-toan": recoveryCenter })[current]();
 }
 
+function productListEditors(product) {
+  galleryDraft=structuredClone(product.gallery||[]);
+  specificationDraft=structuredClone(product.specifications||[]);
+  const gallery=form.querySelector("[data-product-gallery-editor]");
+  const specifications=form.querySelector("[data-product-spec-editor]");
+  function drawGallery() {
+    gallery.replaceChildren();
+    galleryDraft.forEach((item,index)=>{
+      const path=typeof item==="string"?item:item.image;
+      const row=node("div","","catalog-actions");
+      const alt=node("input");
+      alt.setAttribute("aria-label","Mô tả ảnh "+(index+1));
+      alt.value=typeof item==="string"?"":item.alt||item.image_alt||"";
+      alt.maxLength=500;
+      alt.oninput=()=>{
+        const current=galleryDraft[index];
+        galleryDraft[index]=typeof current==="string"?{image:current,alt:alt.value}:{...current,alt:alt.value};
+      };
+      const shift=delta=>{
+        const destination=index+delta;
+        [galleryDraft[index],galleryDraft[destination]]=[galleryDraft[destination],galleryDraft[index]];
+        drawGallery();
+      };
+      const up=button("Ảnh lên",()=>shift(-1));
+      const down=button("Ảnh xuống",()=>shift(1));
+      up.disabled=index===0;
+      down.disabled=index+1===galleryDraft.length;
+      row.append(thumbnail({image:path},true),alt,
+        button("Thay ảnh",()=>window.MHData.pickImage(path,next=>{
+          if (!next) galleryDraft.splice(index,1);
+          else galleryDraft[index]={image:next,alt:alt.value};
+          drawGallery();
+        })),up,down,button("Bỏ ảnh",()=>{galleryDraft.splice(index,1);drawGallery();}));
+      gallery.append(row);
+    });
+    const add=button("Thêm ảnh thư viện",()=>window.MHData.pickImage("",path=>{
+      if(path&&!galleryDraft.some(item=>(typeof item==="string"?item:item.image)===path)){
+        galleryDraft.push({image:path,alt:""});
+        drawGallery();
+      }
+    }));
+    add.disabled=galleryDraft.length>=50;
+    gallery.append(add);
+  }
+  function drawSpecifications() {
+    specifications.replaceChildren();
+    specificationDraft.forEach((entry,index)=>{
+      const row=node("div","","catalog-actions");
+      for(const [key,label,max] of [["label","Tên thông số",160],["value","Giá trị",1000]]){
+        const wrap=node("label",label);
+        const field=node("input");
+        field.value=entry[key]||"";
+        field.maxLength=max;
+        field.required=true;
+        field.oninput=()=>{entry[key]=field.value;};
+        wrap.append(field);
+        row.append(wrap);
+      }
+      row.append(button("Bỏ thông số",()=>{specificationDraft.splice(index,1);drawSpecifications();}));
+      specifications.append(row);
+    });
+    const add=button("Thêm thông số",()=>{specificationDraft.push({label:"",value:""});drawSpecifications();});
+    add.disabled=specificationDraft.length>=100;
+    specifications.append(add);
+  }
+  drawGallery();drawSpecifications();
+}
 function openEditor(index, template = null) {
   editing = index;
   copyTemplate = template;
@@ -1020,11 +1143,12 @@ function openEditor(index, template = null) {
   const title = template ? "Nhân bản sản phẩm" : index === null ? "Thêm sản phẩm" : "Chỉnh sửa sản phẩm";
   document.querySelector("#edit-title").textContent = title;
   showFormError(form, "");
+  for(const details of form.querySelectorAll("details"))details.open=false;
   form.elements.category.replaceChildren(new Option("Chọn danh mục", ""), ...categories.map(c => new Option(c.name, c.key)));
   if (product.category && !categories.some(c => c.key === product.category)) {
     form.elements.category.add(new Option(product.category, product.category));
   }
-  for (const key of ["name", "category", "brand", "image", "image_alt", "description", "slug", "details"]) {
+  for (const key of ["name", "category", "brand", "image", "image_alt", "description", "slug", "details", "sku", "contact_note"]) {
     form.elements[key].value = product[key] ?? "";
   }
   const profiles = window.MHWorkspaceSnapshot?.site?.brands || [];
@@ -1033,7 +1157,8 @@ function openEditor(index, template = null) {
   document.querySelector("#studio-brand-options").replaceChildren(...brandGroups().map(([name]) => new Option(name)));
   form.elements.visible.checked=product.visible!==false;
   loadSEOFields(form,product);
-  imagePicker(form);
+  imagePicker(form,product);
+  productListEditors(product);
   const options = new Map(categories.map(category => [category.key, category.name]));
   const selected = productCategoryKeys(product).filter(key => key !== product.category);
   for (const key of selected) {
@@ -1082,7 +1207,7 @@ window.addEventListener("beforeunload", event => {
 form.addEventListener("submit", event => {
   event.preventDefault();
   const fields = new FormData(form);
-  const values = Object.fromEntries([...fields].filter(([key]) => key !== "categories")
+  const values = Object.fromEntries([...fields].filter(([key]) => key !== "categories"&&!/^(?:detail_)?image_frame_/.test(key))
     .map(([key, value]) => [key, value.trim()]));
   values.visible=fields.has("visible");
   delete values.seo_title;
@@ -1103,6 +1228,13 @@ form.addEventListener("submit", event => {
   }
   const item = preserveProductURL(old, { ...old, ...copyTemplate, ...values });
   saveSEOFields(item,fields);
+  saveFrames(item,fields,["image_frame","detail_image_frame"]);
+  if(item.gallery||galleryDraft.length)item.gallery=structuredClone(galleryDraft);
+  const specifications=specificationDraft.map(({label,value})=>({label:label.trim(),value:value.trim()}));
+  if(specifications.some(entry=>!entry.label||!entry.value)){
+    showFormError(form,"Mỗi hàng thông số cần tên và giá trị.");return;
+  }
+  if(item.specifications||specifications.length)item.specifications=specifications;
   if (!item.brand_id) delete item.brand_id;
   const slug = productSlug(item);
   if (products.some((product, index) => index !== editing &&

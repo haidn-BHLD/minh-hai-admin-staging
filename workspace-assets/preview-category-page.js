@@ -31,7 +31,7 @@
   function card(p) {
     const m = meta();
     return window.MHDesign.productCard({
-      href: productHref(p), img: catalogImageURL(p.image, root),
+      href: productHref(p), img: catalogImageURL(p.image, root), frame:p.image_frame,
       name: p.name || "Sản phẩm bảo hộ", alt: p.image_alt || p.seo?.alt || p.name || "Sản phẩm bảo hộ",
       brand: p.brand || "Đang cập nhật", description: p.description || "Xem thông tin chi tiết sản phẩm.",
       category: m.name || "Bảo hộ lao động", visual: m.visual || "visual-dark", glyph: m.glyph || "PPE",

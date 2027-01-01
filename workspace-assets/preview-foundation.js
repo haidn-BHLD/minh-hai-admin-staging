@@ -9,8 +9,9 @@
   const local = ["localhost","127.0.0.1","[::1]"].includes(location.hostname);
   const draftId = !published && parent === window && params.get("mh-draft");
   const fullDraft = draftId && stored("minh-hai-staging-workspace-site-v1")?.drafts?.find(item => item.id === draftId);
+  const embedded=!published&&parent!==window&&params.get("mh-preview")==="1";
   const standalone = !published && (params.get("mh-catalog-preview") === "1" || Boolean(draftId));
-  const preview = !published && (standalone || (parent !== window && params.get("mh-preview") === "1"));
+  const preview = !published && (standalone || embedded);
   function categoryURL(category) {
     return url(/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\/?$/i.test(category.path || "")
       ? category.path : "danh-muc/?category=" + encodeURIComponent(category.key)).href;
@@ -32,6 +33,29 @@
   const pendingCatalog = preview && params.get("mh-catalog-draft")==="1" ? draft() : {};
   const expected = fullDraft?.baseSHA || params.get("mh-base");
   const snapshot = expected && pendingCatalog.baseSHA===expected ? pendingCatalog : {};
+  const editorSnapshot = embedded ? new Promise(resolve => {
+    function receive(event) {
+      if (event.origin!==location.origin||event.source!==parent) return;
+      if(event.data?.type==="mh-editor-unavailable"){
+        window.removeEventListener("message",receive);
+        clearTimeout(timeout);
+        resolve(null);
+        return;
+      }
+      if(event.data?.type!=="mh-editor-snapshot")return;
+      const value=event.data.snapshot;
+      if (!value?.site||!types.every(type=>Array.isArray(value[type]))||! /^[a-f0-9]{40}$/.test(value.base)) return;
+      window.removeEventListener("message",receive);
+      clearTimeout(timeout);
+      resolve(value);
+    }
+    window.addEventListener("message",receive);
+    const timeout=setTimeout(()=>{
+      window.removeEventListener("message",receive);
+      resolve(null);
+    },12000);
+    parent.postMessage({type:"mh-editor-ready"},location.origin);
+  }) : null;
   let sourcePromise;
   const snapshotResponse=()=>sourcePromise||=fetch("/api/workspace/site",{cache:"no-store"});
   async function request(path, options) {
@@ -43,6 +67,14 @@
       const records = await response.json();
       const items = Array.isArray(records) ? records : records[kind];
       return Response.json({[kind]:items.filter(item=>item.visible!==false)});
+    }
+    if (embedded) {
+      const name=["site",...types].find(kind=>new URL(path,document.baseURI).href.split(/[?#]/,1)[0]===url("data/"+kind+".json").href);
+      if (name) {
+        const snapshot=await editorSnapshot;
+        if (!snapshot) return Response.json({message:"Đã mất kết nối với khung chỉnh sửa."},{status:409});
+        return Response.json(name==="site"?snapshot.site:{[name]:snapshot[name]});
+      }
     }
     if (preview) {
       const target = new URL(path, document.baseURI);
@@ -60,6 +92,9 @@
       const response=await snapshotResponse();
       if(!response.ok)return response.clone();
       const payload=await response.clone().json();
+      if (standalone&&expected&&expected!==payload.base) {
+        return Response.json({message:"Bản nháp không cùng phiên bản catalog."},{status:409});
+      }
       return Response.json(name==="site"?payload.site:{[name]:payload[name]});
     }
     return fetch(path, options);
@@ -71,10 +106,9 @@
     return response.json();
   }
   async function catalog() {
-    const local = preview ? draft() : {};
     const { normalizeCatalogEntries } = await model();
     return Object.fromEntries(await Promise.all(types.map(async name => {
-      const records = local[name] || (await source(name))[name];
+      const records = snapshot[name] || (await source(name))[name];
       return [name, normalizeCatalogEntries(name, records)];
     })));
   }
@@ -224,10 +258,10 @@
       else if (page) target.searchParams.set("trang",page[1]);
       else if (brand) { name="catalog/"; target.searchParams.set("brand",brand[1]); }
       else {
-        const categories=(await source("categories")).categories;
+        const [{categories},{catalogSlug}]=await Promise.all([source("categories"),model()]);
         const category=categories.find(item=>
           item.path?.replace(/^\//,"").replace(/\/$/,"")===path||
-          "danh-muc/"+(item.slug||item.key)===path);
+          "danh-muc/"+(item.slug||catalogSlug(item.name)||item.key)===path);
         if (!category) return null;
         name="category/";
         target.searchParams.set("category",category.key);

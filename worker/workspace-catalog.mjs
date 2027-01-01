@@ -1,6 +1,6 @@
 import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
 import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
-import {check,maxJSON,mediaPath,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
+import {check,maxJSON,maxFiles,mediaPath,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
 
 import {encodedMediaLimit,workspaceImage} from "./workspace-media.mjs";
 
@@ -75,7 +75,7 @@ export async function catalogRequest(req,env,access,active,claim){
     if(!draft){
       const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
       const mediaSizes=Object.fromEntries(media.map(path=>[path,current.get(path).byteLength]));
-      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media,mediaSizes});
+      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media,mediaSizes,linkIssues:previous.linkIssues});
     }
     if(mediaOnly){
       const image=await workspaceImage(draft.media[0]);
@@ -111,11 +111,12 @@ export async function catalogRequest(req,env,access,active,claim){
       if(body===null) staged.delete(path);
       else staged.set(path,body);
     }
-    if(staged.size>18)return data({message:"Bản dựng thử giới hạn 18 tệp nội dung. Hãy gỡ ảnh không còn sử dụng trong cùng lần xuất bản."},422);
+    if(staged.size>maxFiles)return data({message:"Bản nội dung vượt giới hạn "+maxFiles+" tệp qua Security Gate."},422);
     if(!edits.size)return data({message:"Bản nháp trùng dữ liệu đang phục vụ."},422);
     if(path.endsWith("/check")){
       await validateSnapshot(staged,previous);
-      return data({base:head,products:(draft.products||previous.products).length,categories:(draft.categories||previous.categories).length,paths:[...edits.keys()],valid:true});
+      return data({base:head,products:(draft.products||previous.products).length,categories:(draft.categories||previous.categories).length,
+        paths:[...edits.keys()],removed:draft.removeMedia,valid:true});
     }
     if(!await claim())return data({message:"Vui lòng đợi một phút giữa các thao tác ghi."},429);
     const readSnapshot=branch.readSnapshot;
@@ -125,6 +126,9 @@ export async function catalogRequest(req,env,access,active,claim){
   } catch(error){
     if(error instanceof PublicationConflict)return data({message:"SHA gốc đã thay đổi. Bản nháp vẫn được giữ."},409);
     if(error instanceof GitHubUnavailable)return data({message:"GitHub hoặc Pages chưa phản hồi. Kiểm tra trạng thái trước khi thử lại."},503);
+    if(error instanceof Error&&error.message.startsWith("Liên kết nội bộ cần sửa: ")&&
+      /^Liên kết nội bộ cần sửa: [a-zA-Z0-9_.:-]{1,200}$/.test(error.message))
+      return data({message:error.message},422);
     if(error instanceof SyntaxError)return data({message:"Định dạng bản nháp không hợp lệ."},422);
     return data({message:"Bản nháp chưa đạt kiểm tra dữ liệu hoặc không có thay đổi."},422);
   }

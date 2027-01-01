@@ -32,12 +32,48 @@
 
   function renderGallery(p){
     const host=document.querySelector("[data-product-gallery]"); if(!host)return;
-    const raw=[]; if(p.image)raw.push(p.image); if(Array.isArray(p.gallery))raw.push(...p.gallery.map(x=>typeof x==="string"?x:(x&&x.image)||"").filter(Boolean));
-    const images=[...new Set(raw)].filter(image=>catalogImageURL(image,root)); const m=catMeta(productCategoryKeys(p)[0]);
-    if(!images.length){host.innerHTML=`<div class="product-detail-placeholder ${esc(m.visual||'visual-dark')}"><span>${esc(m.glyph||'PPE')}</span></div>`;return;}
-    const main=catalogImageURL(images[0],root);
-    host.innerHTML=`<div class="product-detail-main-image"><img data-product-main-image src="${esc(main)}" alt="${esc(p.image_alt||p.seo?.alt||p.name)}"></div>${images.length>1?`<div class="product-thumbnails">${images.map((img,i)=>`<button type="button" class="product-thumb${i===0?' active':''}" data-thumb="${esc(catalogImageURL(img,root))}"><img src="${esc(catalogImageURL(img,root))}" alt="Ảnh ${i+1} - ${esc(p.name)}"></button>`).join("")}</div>`:""}`;
-    host.querySelectorAll("[data-thumb]").forEach(btn=>btn.onclick=()=>{host.querySelector("[data-product-main-image]").src=btn.dataset.thumb;host.querySelectorAll(".product-thumb").forEach(x=>x.classList.toggle("active",x===btn));});
+    const entries = p.image ? [{
+      image:p.image, alt:p.image_alt||p.seo?.alt||p.name, frame:p.detail_image_frame
+    }] : [];
+    for(const item of p.gallery||[]) {
+      const image=typeof item==="string"?item:item?.image;
+      if(image&&!entries.some(entry=>entry.image===image)) entries.push(typeof item==="string"?{image}:item);
+    }
+    const images=entries.filter(item=>catalogImageURL(item.image,root));
+    const meta=catMeta(productCategoryKeys(p)[0]);
+    if(!images.length){
+      host.innerHTML=`<div class="product-detail-placeholder ${esc(meta.visual||"visual-dark")}"><span>${esc(meta.glyph||"PPE")}</span></div>`;
+      return;
+    }
+    const cover=document.createElement("div");
+    cover.className="product-detail-main-image";
+    const main=document.createElement("img");
+    main.dataset.productMainImage="";
+    cover.append(main);
+    const thumbnails=document.createElement("div");
+    thumbnails.className="product-thumbnails";
+    function select(index){
+      const item=images[index];
+      main.src=catalogImageURL(item.image,root);
+      main.alt=item.alt||item.image_alt||p.name;
+      window.MHDesign.applyImageFrame(item.frame,cover,main);
+      Array.from(thumbnails.children).forEach((button,i)=>{
+        button.classList.toggle("active",i===index);
+        button.setAttribute("aria-pressed",String(i===index));
+      });
+    }
+    if(images.length>1) images.forEach((item,i)=>{
+      const btn=document.createElement("button");
+      btn.type="button"; btn.className="product-thumb";
+      btn.setAttribute("aria-label","Xem ảnh "+(i+1));
+      const picture=document.createElement("img");
+      picture.src=catalogImageURL(item.image,root); picture.alt=item.alt||item.image_alt||"";
+      btn.append(picture);
+      btn.onclick=()=>select(i);
+      thumbnails.append(btn);
+    });
+    host.replaceChildren(cover,...(images.length>1?[thumbnails]:[]));
+    select(0);
   }
 
   function renderSpecs(p){
@@ -63,13 +99,15 @@
     host.innerHTML=related.map(x=>`<a class="related-product-card" href="${esc(productHref(x))}"><strong>${esc(x.name)}</strong><span>${esc(x.brand||"Minh Hải")}</span></a>`).join("");
   }
 
+  let displayed;
   function render(p){
+    displayed=p;
     document.body.dataset.pageKey = "product:" + catalogId("products",p);
     const categoryKeys = productCategoryKeys(p);
     const m=catMeta(categoryKeys[0]); setMeta(p);
     document.querySelector("[data-product-category]").textContent=categoryKeys.map(key=>catMeta(key).name).join(" · ")||"Bảo hộ lao động";
     document.querySelectorAll("[data-product-name]").forEach(el=>{el.textContent=p.name||"Sản phẩm bảo hộ";});
-    document.querySelector("[data-product-brand]").textContent=p.brand?`Thương hiệu: ${p.brand}`:"Thương hiệu: Đang cập nhật";
+    document.querySelector("[data-product-brand]").textContent=p.brand?`Thương hiệu: ${profileLabel(p,site.brands)}`:"Thương hiệu: Đang cập nhật";
     document.querySelector("[data-product-summary]").textContent=p.description||"Liên hệ Minh Hải để được tư vấn thông tin sản phẩm.";
     document.querySelector("[data-product-details]").textContent=p.details||p.description||"Thông tin chi tiết đang được cập nhật. Vui lòng liên hệ Minh Hải để được tư vấn.";
     const catLink=document.querySelector("[data-category-link]"); if(catLink){catLink.textContent=m.name||"Danh mục";catLink.href=m.path?joinRoot(m.path):`${joinRoot("danh-muc/")}?category=${encodeURIComponent(categoryKeys[0]||"")}`;}
@@ -95,5 +133,9 @@
       main.removeAttribute("aria-busy");
     }
   }
+  document.addEventListener("mh-site-data",event=>{
+    site=event.detail||{};
+    if(displayed) renderContact(displayed);
+  });
   load();
 })();

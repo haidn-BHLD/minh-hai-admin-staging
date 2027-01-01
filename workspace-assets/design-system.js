@@ -137,13 +137,26 @@
     return node;
   }
 
-  function productCard({ href, img, name, alt, brand, description, category, visual, glyph }) {
+  function applyImageFrame(frame,host,image) {
+    const config=frame||{};
+    const ratio=["1:1","4:3","3:2","16:9"].includes(config.ratio)?config.ratio.replace(":"," / "):"";
+    const fit=["cover","contain"].includes(config.fit)?config.fit:"";
+    const point=value=>Number.isInteger(value)&&value>=0&&value<=100?value:50;
+    const position=config.x!==undefined||config.y!==undefined?point(config.x)+"% "+point(config.y)+"%":"";
+    if(host)host.style.aspectRatio=ratio;
+    if(image){image.style.objectFit=fit;image.style.objectPosition=position;}
+    return {ratio,fit,position};
+  }
+
+  function productCard({ href, img, name, alt, brand, description, category, visual, glyph, frame }) {
+    const crop=applyImageFrame(frame);
+    const imgCSS=(crop.fit?"object-fit:"+crop.fit+";":"")+(crop.position?"object-position:"+crop.position+";":"");
     const escape = value => String(value ?? "").replace(/[&<>"']/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
-    const media = img ? `<img src="${escape(img)}" alt="${escape(alt)}" loading="lazy">`
+    const media = img ? `<img src="${escape(img)}" alt="${escape(alt)}" loading="lazy"${imgCSS?` style="${imgCSS}"`:""}>`
       : `<div class="product-visual ${escape(visual)}"><span>${escape(glyph)}</span></div>`;
     return `<a class="product-card" href="${escape(href)}" aria-label="Xem chi tiết ${escape(name)}">
-      <div class="product-image">${media}</div>
+      <div class="product-image"${crop.ratio?` style="aspect-ratio:${crop.ratio}"`:""}>${media}</div>
       <div class="product-body"><span class="tag">${escape(category.toUpperCase())}</span>
         <h3>${escape(name)}</h3><div class="product-brand">Thương hiệu: ${escape(brand)}</div>
         <p>${escape(description)}</p><span class="text-link">Xem chi tiết sản phẩm →</span>
@@ -151,5 +164,5 @@
     </a>`;
   }
 
-  window.MHDesign = Object.freeze({ fields, resolve, scopeKey, apply, status, productCard });
+  window.MHDesign = Object.freeze({ fields, resolve, scopeKey, apply, status, productCard, applyImageFrame });
 })();

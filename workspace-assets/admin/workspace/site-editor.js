@@ -250,7 +250,16 @@
     }
     if (!progress.isConnected) return;
     let catalog;
-    try { catalog = await window.MHData.catalog(); }
+    let normalizeCatalogEntries;
+    const initialSnapshot=window.MHWorkspaceSnapshot;
+    try {
+      if (initialSnapshot?.base!==session.baseSHA) throw new Error("Hãy đối chiếu phiên bản đang phục vụ.");
+      ({normalizeCatalogEntries}=await import(new URL("catalog-model.mjs",indexURL)));
+      catalog={
+        categories:normalizeCatalogEntries("categories",initialSnapshot.categories),
+        products:normalizeCatalogEntries("products",initialSnapshot.products)
+      };
+    }
     catch (error) {
       catalog = { categories:[], products:[] };
       notify("Không tải được danh mục và sản phẩm. " + error.message);
@@ -265,12 +274,6 @@
       ["brands",["Thương hiệu","brands/"]]]);
     const categoryPath=c=>"category/?category="+encodeURIComponent(c.key);
     const productPath=p=>"product/?sp="+encodeURIComponent(p.slug);
-    if(catalog.categories.length)pages.set("category",["Mẫu danh mục",categoryPath(catalog.categories[0])]);
-    if(catalog.products.length)pages.set("product",["Mẫu sản phẩm",productPath(catalog.products[0])]);
-    for(const c of catalog.categories)pages.set("category:"+c.key,[c.name,categoryPath(c)]);
-    for(const p of catalog.products)pages.set("product:"+p.id,[p.name,productPath(p)]);
-    for(const brand of new Set(catalog.products.map(p=>p.brand).filter(Boolean)))
-      pages.set("brand:"+brand,[brand,"catalog/?brand="+encodeURIComponent(brand)]);
     let pageKey = "home";
     const categoryKey = () => pageKey.startsWith("category:") ? pageKey.slice(9) : "";
     const isCategory = () => pageKey === "category" || !!categoryKey();
@@ -290,7 +293,14 @@
     includeCatalog.type="checkbox";
     const includeLabel=element("label","Kèm nháp sản phẩm và danh mục ");
     includeLabel.append(includeCatalog);
-    includeCatalog.addEventListener("change", () => choosePage(pageKey));
+    includeCatalog.addEventListener("change", () => {
+      if (includeCatalog.checked&&!catalogForPreview()) {
+        includeCatalog.checked=false;
+        notify("Nháp catalog cần cùng SHA gốc với nháp website.");
+      }
+      drawPages();
+      choosePage(pages.has(pageKey)?pageKey:"home");
+    });
     const testPublished=element("a","Trạng thái xuất bản");
     testPublished.href="/admin/publish";
     testPublished.target = "_blank";
@@ -332,6 +342,18 @@
     pagePicker.setAttribute("aria-label","Trang đang chỉnh sửa");
     const pageHint = element("p","","mh-studio-hint");
     function drawPages() {
+      for(const key of pages.keys()) if(["category","product"].includes(key)||/^(?:category|product|brand):/.test(key))pages.delete(key);
+      const activeCatalog=catalogForPreview()||catalog;
+      const available={
+        categories:normalizeCatalogEntries?normalizeCatalogEntries("categories",activeCatalog.categories):activeCatalog.categories,
+        products:normalizeCatalogEntries?normalizeCatalogEntries("products",activeCatalog.products):activeCatalog.products
+      };
+      if(available.categories.length)pages.set("category",["Mẫu danh mục",categoryPath(available.categories[0])]);
+      if(available.products.length)pages.set("product",["Mẫu sản phẩm",productPath(available.products[0])]);
+      for(const c of available.categories)pages.set("category:"+c.key,[c.name,categoryPath(c)]);
+      for(const p of available.products)pages.set("product:"+p.id,[p.name,productPath(p)]);
+      for(const brand of new Set(available.products.map(p=>p.brand).filter(Boolean)))
+        pages.set("brand:"+brand,[brand,"catalog/?brand="+encodeURIComponent(brand)]);
       for (const key of pages.keys()) if (key.startsWith("page:")||key.startsWith("template:")) pages.delete(key);
       for (const [id,name] of Object.entries(session.value.layout?.pageNames || {})) {
         if (/^[a-z0-9-]+$/.test(id) && typeof name === "string") pages.set("page:" + id,[name,"./?trang=" + id]);
@@ -570,6 +592,7 @@
       if (selected === "design") drawFields();
     });
     frame.addEventListener("load", () => {
+      sendPreviewSnapshot();
       updatePreview();
       syncPreviewMode();
       focusPreview();
@@ -601,8 +624,9 @@
     }
 
     function selectFromPreview(event) {
-      if (previewOnly || event.origin !== location.origin || event.source !== frame.contentWindow ||
-          event.data?.type !== "mh-site-section" || !Object.hasOwn(sections, event.data.section)) return;
+      if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+      if (event.data?.type==="mh-editor-ready") { sendPreviewSnapshot(); return; }
+      if (previewOnly || event.data?.type !== "mh-site-section" || !Object.hasOwn(sections, event.data.section)) return;
       if (event.data.section === "layout") {
         selectedId = event.data.id;
         if (selected === "design" && selectedId) {
@@ -612,6 +636,27 @@
         }
       }
       selectSection(event.data.section, false, event.data.item);
+    }
+
+    function catalogForPreview() {
+      if (!includeCatalog.checked) return catalog;
+      try {
+        const saved=JSON.parse(localStorage.getItem("minh-hai-staging-workspace-catalog-v1"));
+        if (saved?.baseSHA===session.baseSHA&&Array.isArray(saved.products)&&Array.isArray(saved.categories)) return saved;
+      } catch {}
+      return null;
+    }
+
+    function sendPreviewSnapshot() {
+      const values=catalogForPreview();
+      const target=frame.contentWindow;
+      if (!values) {
+        target?.postMessage({type:"mh-editor-unavailable"},location.origin);
+        return;
+      }
+      target?.postMessage({type:"mh-editor-snapshot",snapshot:{
+        base:session.baseSHA,site:session.value,products:values.products,categories:values.categories
+      }},location.origin);
     }
 
     function updatePreview() {
@@ -633,7 +678,7 @@
       }
       // The destination requires the saved draft on this origin.
       publish.hidden = changed || session.conflict || !session.id || identical(session.saved, session.base);
-      includeLabel.hidden=publish.hidden;
+      includeLabel.hidden=session.conflict;
       conflictNotice.hidden = !session.conflict;
       rename.disabled = !session.id;
       duplicate.disabled = !session.id;
@@ -794,7 +839,7 @@
         const checked=await request("check");
         if(!checked.valid||checked.base!==payload.base)throw new Error("SHA kiểm tra không khớp bản nháp.");
         const labels={"data/site.json":"giao diện và nội dung","data/products.json":"sản phẩm","data/categories.json":"danh mục"};
-        const scope=checked.paths.map(path=>labels[path]||"ảnh mới").join(", ");
+        const scope=checked.paths.map(path=>labels[path]||(checked.removed?.includes(path)?"gỡ "+path.split("/").at(-1):"ảnh mới")).join(", ");
         if(!confirm("Xuất bản staging từ SHA "+payload.base.slice(0,7)+" gồm "+scope+"?"))return;
         if(captured!==localStorage.getItem(libraryKey)||
            (catalogRaw!==undefined&&catalogRaw!==localStorage.getItem(catalogKey))||

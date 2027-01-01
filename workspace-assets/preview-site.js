@@ -14,7 +14,7 @@
     const title = document.createElement("h1");
     title.className = "container mh-page-title";
     document.querySelector("main").replaceChildren(title);
-    document.querySelectorAll('a[href^="#"]').forEach(a => a.href = "./" + a.getAttribute("href"));
+    document.querySelectorAll('a[href^="#"]').forEach(a => a.href = (root || "./") + a.getAttribute("href"));
     if (!document.body.hasAttribute("data-published")) document.querySelector('script[type="application/ld+json"]')?.remove();
     const robots = document.querySelector('meta[name="robots"]') || document.createElement("meta");
     robots.name = "robots";

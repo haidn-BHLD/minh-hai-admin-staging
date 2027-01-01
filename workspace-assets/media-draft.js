@@ -27,14 +27,18 @@
   function removals(base) {
     try {
       const saved = JSON.parse(localStorage.getItem(removalKey));
-      return saved?.base === base && Array.isArray(saved.paths) ? saved.paths : [];
+      const entry=Array.isArray(saved)?saved.find(item=>item.base===base):saved;
+      return entry?.base === base && Array.isArray(entry.paths) ? entry.paths : [];
     } catch { return []; }
   }
   function toggleRemoval(base,path) {
     const paths = new Set(removals(base));
     if (paths.has(path)) paths.delete(path);
     else paths.add(path);
-    localStorage.setItem(removalKey,JSON.stringify({base,paths:[...paths]}));
+    const saved=JSON.parse(localStorage.getItem(removalKey)||"null");
+    const revisions=(Array.isArray(saved)?saved:saved?[saved]:[]).filter(item=>item.base!==base);
+    if (paths.size) revisions.push({base,paths:[...paths]});
+    localStorage.setItem(removalKey,JSON.stringify(revisions));
   }
   function forPayload(payload) {
     const values = new Set();

@@ -205,9 +205,47 @@
     }
   }
 
+  async function previewDestination(href) {
+    if (!preview) return null;
+    const target=new URL(href,location.href);
+    if (target.origin!==base.origin||!target.pathname.startsWith(base.pathname)) return null;
+    const path=target.pathname.slice(base.pathname.length).replace(/\/$/,"");
+    let name="";
+    if (path===""||path==="index.html"||path==="preview-design") name="";
+    else if (["san-pham","preview-design/catalog"].includes(path)) name="catalog/";
+    else if (["thuong-hieu","preview-design/brands"].includes(path)) name="brands/";
+    else if (["danh-muc","preview-design/category"].includes(path)) name="category/";
+    else if (["san-pham/chi-tiet.html","preview-design/product"].includes(path)) name="product/";
+    else {
+      const product=/^san-pham\/([a-z0-9-]+)$/.exec(path);
+      const page=/^trang\/([a-z0-9_-]+)$/i.exec(path);
+      const brand=/^thuong-hieu\/(brand-[a-z0-9-]+)$/.exec(path);
+      if (product) { name="product/"; target.searchParams.set("sp",product[1]); }
+      else if (page) target.searchParams.set("trang",page[1]);
+      else if (brand) { name="catalog/"; target.searchParams.set("brand",brand[1]); }
+      else {
+        const categories=(await source("categories")).categories;
+        const category=categories.find(item=>
+          item.path?.replace(/^\//,"").replace(/\/$/,"")===path||
+          "danh-muc/"+(item.slug||item.key)===path);
+        if (!category) return null;
+        name="category/";
+        target.searchParams.set("category",category.key);
+      }
+    }
+    const next=url("preview-design/"+name);
+    next.hash=target.hash;
+    next.search=target.search;
+    for (const flag of ["mh-preview","mh-draft","mh-catalog-preview","mh-catalog-draft","mh-base"]) {
+      next.searchParams.delete(flag);
+      if (params.has(flag)) next.searchParams.set(flag,params.get(flag));
+    }
+    return next.href;
+  }
+
   window.MHData = Object.freeze({
     draftImage:path => preview ? window.MHMediaDraft?.imageURL(path) || "" : "",
-    fetch:request, catalog, categoryURL, loadReferences, categoryReferences, productReferences,
+    fetch:request, catalog, categoryURL, previewDestination, loadReferences, categoryReferences, productReferences,
     pickImage:(...args) => window.MHMedia.pickImage(...args),
     consultation, destination, renderConsultation,
   });
@@ -218,15 +256,13 @@
     exit.textContent = (draftId ? (fullDraft ? "Nháp · " + fullDraft.name : "Không tìm thấy bản nháp") : "Xem thử danh mục") + " · Về trang gốc";
     exit.href = "/admin/workspace/#giao-dien";
     document.body.append(exit);
-    document.addEventListener("click", event => {
-      const a = event.target.closest("a[href]");
-      if (!a || a === exit || a.hasAttribute("download") || a.getAttribute("href").startsWith("#")) return;
-      const next = new URL(a.href);
-      if (next.origin !== base.origin || !next.pathname.startsWith(base.pathname) ||
-          next.pathname.startsWith(url("admin/").pathname)) return;
-      if (fullDraft) next.searchParams.set("mh-draft",draftId);
-      else next.searchParams.set("mh-catalog-preview","1");
-      a.href = next.href;
+    document.addEventListener("click", async event => {
+      const link=event.target.closest("a[href]");
+      if (!link||link===exit||link.getAttribute("href").startsWith("#")) return;
+      event.preventDefault();
+      if (link.hasAttribute("download")) return;
+      const next=await previewDestination(link.href).catch(()=>null);
+      if (next) location.assign(next);
     },true);
   }
 })();

@@ -476,10 +476,6 @@
     }
   }
 
-  document.addEventListener("click",event=>{
-    const anchor=event.target.closest("a[href]");
-    if(anchor&&!anchor.getAttribute("href").startsWith("#"))event.preventDefault();
-  },true);
   document.addEventListener("mh-page-ready", renderLayout);
   const year = document.getElementById("year");
   if (year) year.textContent = new Date().getFullYear();
@@ -489,7 +485,6 @@
       about: "[data-home-about]", map: "[data-contact-map]",
       contact: "#lien-he", footer: ".site-footer", showcase: "#danh-muc-noi-bat", layout: "[data-mh-component]",
     };
-    const siteBase = new URL(root || "./", location.href);
     let editing = true;
     let themeBeforePreview;
     let activeSection, activeId;
@@ -564,14 +559,12 @@
         }
         return;
       }
-      if (!link) return;
+      if (!link || link.getAttribute("href").startsWith("#")) return;
       event.preventDefault();
-      const next = new URL(link.href, location.href);
-      if (next.origin !== siteBase.origin || !next.pathname.startsWith(siteBase.pathname) ||
-          next.pathname.slice(siteBase.pathname.length).startsWith("admin/") || link.hasAttribute("download")) return;
-      if(next.pathname!==location.pathname)return;
-      next.searchParams.set("mh-preview", "1");
-      location.assign(next.href);
+      if (link.hasAttribute("download")) return;
+      window.MHData.previewDestination(link.href).then(next=>{
+        if (next) location.assign(next);
+      }).catch(()=>{});
     },true);
   }
   loadMenuCategories();

@@ -28,6 +28,8 @@
   const sections = {
     layout: { label: "Bố cục & thư viện", fields: [] },
     design: { label: "Hệ thiết kế", fields: [] },
+    brandProfiles: { label: "Hồ sơ thương hiệu", fields: [] },
+    pageSettings: { label: "Thông tin trang và SEO", fields: [] },
     consultation: { label: "Tư vấn cuối danh mục", fields: [] },
     header: {
       label: "Header",
@@ -288,6 +290,7 @@
     includeCatalog.type="checkbox";
     const includeLabel=element("label","Kèm nháp sản phẩm và danh mục ");
     includeLabel.append(includeCatalog);
+    includeCatalog.addEventListener("change", () => choosePage(pageKey));
     const testPublished=element("a","Trạng thái xuất bản");
     testPublished.href="/admin/publish";
     testPublished.target = "_blank";
@@ -311,8 +314,13 @@
     const rename = action("Đổi tên", renameDraft);
     const duplicate = action("Nhân bản", duplicateDraft);
     const history = action("Lịch sử & so sánh", openHistory);
+    const deleteDraft = action("Xóa bản nháp", () => {
+      if (!session.id || !canSwitchDraft() || !confirm("Xóa bản nháp website đang chọn khỏi trình duyệt?")) return;
+      const others = session.library.drafts.filter(item => item.id !== session.id);
+      if (persist(others,"")) switchDraft(null,false);
+    });
     draftBar.append(draftLabel, action("Bản nháp mới", newDraft), rename,
-      duplicate, history, action("Nhập JSON", () => importControl.click()), action("Tải bản nháp", download), importControl);
+      duplicate, deleteDraft, history, action("Nhập JSON", () => importControl.click()), action("Tải bản nháp", download), importControl);
     picker.addEventListener("change", () => {
       if (!canSwitchDraft()) { picker.value = session.id; return; }
       switchDraft(session.library.drafts.find(item => item.id === picker.value));
@@ -324,15 +332,20 @@
     pagePicker.setAttribute("aria-label","Trang đang chỉnh sửa");
     const pageHint = element("p","","mh-studio-hint");
     function drawPages() {
-      for (const key of pages.keys()) if (key.startsWith("page:")) pages.delete(key);
+      for (const key of pages.keys()) if (key.startsWith("page:")||key.startsWith("template:")) pages.delete(key);
       for (const [id,name] of Object.entries(session.value.layout?.pageNames || {})) {
         if (/^[a-z0-9-]+$/.test(id) && typeof name === "string") pages.set("page:" + id,[name,"./?trang=" + id]);
       }
       const example = [...pages].find(([key])=>key.startsWith("page:"));
-      if (example) pages.set("page",["Mẫu trang nội dung",example[1][1]]);
+      if (example) {
+        pages.set("page",["Mẫu trang nội dung",example[1][1]]);
+        for(const [id,label] of Object.entries(session.value.layout?.templateNames||{})) {
+          pages.set("template:"+id,[label,example[1][1]]);
+        }
+      }
       else pages.delete("page");
       pagePicker.replaceChildren();
-      for (const [prefix, label] of [["","Trang và mẫu chung"],["category:","Riêng từng danh mục"],["product:","Riêng từng sản phẩm"],["brand:","Theo thương hiệu"],["page:","Trang nội dung"]]) {
+      for (const [prefix, label] of [["","Trang và mẫu chung"],["category:","Riêng từng danh mục"],["product:","Riêng từng sản phẩm"],["brand:","Theo thương hiệu"],["page:","Trang nội dung"],["template:","Mẫu tự tạo"]]) {
         const group = element("optgroup");
         group.label = label;
         for (const [key, [name]] of pages) {
@@ -364,6 +377,82 @@
       drawPages();
       update();
     });
+    const cloneBlocks = (items,map) => items.map(item => {
+      const id="component-"+crypto.randomUUID();
+      map.set(item.id,id);
+      const copy=clone(item);
+      copy.id=id;
+      if (copy.children) copy.children=cloneBlocks(copy.children,map);
+      return copy;
+    });
+    const newTemplate = action("Tạo mẫu từ trang", () => {
+      const source=pageKey;
+      const name=prompt("Tên mẫu trang")?.trim().slice(0,100);
+      if (!name) return;
+      const layout=session.value.layout;
+      const id="custom-"+crypto.randomUUID();
+      checkpoint();
+      (layout.templateNames ||= {})[id]=name;
+      (layout.pages ||= {})["template:"+id]=cloneBlocks(layout.pages[source]||[],new Map());
+      drawPages();
+      choosePage("template:"+id);
+    });
+    const renameTemplate=action("Đổi tên mẫu",()=>{
+      const id=pageKey.slice(9);
+      const names=session.value.layout.templateNames;
+      const name=prompt("Tên mới của mẫu",names[id])?.trim().slice(0,100);
+      if(!name)return;
+      checkpoint();
+      names[id]=name;
+      drawFields();
+      update();
+    });
+    const removeTemplate=action("Xóa mẫu",()=>{
+      const id=pageKey.slice(9);
+      const layout=session.value.layout;
+      if(Object.values(layout.pageSettings||{}).some(value=>value.template===id)){
+        notify("Mẫu đang được dùng. Hãy đổi mẫu ở các trang liên quan trước."); return;
+      }
+      if(!confirm("Xóa mẫu tự tạo và các khối thuộc mẫu này?"))return;
+      checkpoint();
+      delete layout.templateNames[id];
+      delete layout.pages[pageKey];
+      for(const key of Object.keys(layout.design?.scopes||{}))
+        if(key===pageKey||key.startsWith("component:"+pageKey+"/")) delete layout.design.scopes[key];
+      drawPages();
+      choosePage("home");
+    });
+    const duplicatePage = action("Nhân bản trang", () => {
+      const sourceKey = pageKey;
+      const layout = session.value.layout;
+      const title = prompt("Tên bản sao", pages.get(sourceKey)[0] + " (bản sao)")?.trim().slice(0,100);
+      if (!title) return;
+      const stem = sourceKey.slice(5,65) + "-ban-sao";
+      let id = stem;
+      for (let suffix=2; Object.hasOwn(layout.pageNames,id); suffix++) id=stem+"-"+suffix;
+      const targetKey = "page:" + id;
+      checkpoint();
+      layout.pageNames[id] = title;
+      const ids=new Map();
+      (layout.pages ||= {})[targetKey]=cloneBlocks(layout.pages[sourceKey]||[],ids);
+      if(layout.pageOverrides?.[sourceKey]) layout.pageOverrides[targetKey]=clone(layout.pageOverrides[sourceKey]);
+      if(layout.regionCopies?.[sourceKey]) layout.regionCopies[targetKey]=Object.fromEntries(
+        Object.entries(layout.regionCopies[sourceKey]).map(([key,block])=>[key,cloneBlocks([block],ids)[0]]));
+      if(layout.pageSettings?.[sourceKey]) {
+        const settings=clone(layout.pageSettings[sourceKey]);
+        if(settings.seo) delete settings.seo.canonical;
+        layout.pageSettings[id]=settings;
+      }
+      for (const [scope,value] of Object.entries(layout.design?.scopes || {})) {
+        if (scope === sourceKey) layout.design.scopes[targetKey] = clone(value);
+        else if (scope.startsWith("component:"+sourceKey+"/")) {
+          const former=scope.split("/").at(-1);
+          layout.design.scopes["component:"+targetKey+"/"+(ids.get(former)||former)] = clone(value);
+        }
+      }
+      drawPages();
+      choosePage(targetKey);
+    });
     const removePage = action("Xóa trang", () => {
       const id = pageKey.slice(5);
       const linked = object => object && typeof object === "object" && Object.entries(object).some(([key,value]) => {
@@ -378,7 +467,8 @@
       if (!confirm("Xóa trang và các khối riêng của trang này khỏi bản nháp?")) return;
       checkpoint();
       delete layout.pageNames[id];
-      delete layout.pages[pageKey];
+      if (layout.pages) delete layout.pages[pageKey];
+      if (layout.pageSettings) delete layout.pageSettings[id];
       if (layout.pageOverrides) delete layout.pageOverrides[pageKey];
       if (layout.regionCopies) delete layout.regionCopies[pageKey];
       for (const scope of Object.keys(layout.design?.scopes || {})) {
@@ -400,7 +490,11 @@
         : key.startsWith("page:") ? "Chọn trang này trong liên kết của nút hoặc menu." : key.startsWith("brand:") ? "Áp dụng khi lọc thương hiệu này." : key.includes(":") ? "Khối riêng nằm sau khối của mẫu chung." : "";
       websiteURL = new URL(pages.get(key)[1],previewURL);
       websiteURL.searchParams.set("mh-preview","1");
-      if (["category","product","page"].includes(key)) websiteURL.searchParams.set("mh-template",key);
+      if (includeCatalog.checked) {
+        websiteURL.searchParams.set("mh-catalog-draft","1");
+        websiteURL.searchParams.set("mh-base",session.baseSHA);
+      }
+      if (["category","product","page"].includes(key) || key.startsWith("template:")) websiteURL.searchParams.set("mh-template",key);
       frame.src = websiteURL.href;
       frame.title = "Xem thử · " + pages.get(key)[0];
       drawFields();
@@ -408,7 +502,7 @@
     }
     pagePicker.addEventListener("change", () => choosePage(pagePicker.value));
     const treeHost = element("div","","mh-studio-panel");
-    navigation.append(element("h2", "Trang đang sửa"), pagePicker, newPage, renamePage, removePage, pageHint, treeHost);
+    navigation.append(element("h2", "Trang đang sửa"), pagePicker, newPage, renamePage, duplicatePage, removePage, newTemplate, renameTemplate, removeTemplate, pageHint, treeHost);
     const choices = element("div", "", "site-edit-tab-list");
     navigation.append(choices);
 
@@ -543,6 +637,7 @@
       conflictNotice.hidden = !session.conflict;
       rename.disabled = !session.id;
       duplicate.disabled = !session.id;
+      deleteDraft.disabled = !session.id;
       history.disabled = !session.id && !session.library.drafts.length;
       undo.disabled = !session.undo.length;
       redo.disabled = !session.redo.length;
@@ -875,19 +970,37 @@
       drawPages();
       if (!pages.has(pageKey)) { choosePage("home"); return; }
       if (!["layout","design"].includes(selected)) selectedId = undefined;
-      renamePage.hidden = removePage.hidden = !pageKey.startsWith("page:");
+      newTemplate.hidden = duplicatePage.hidden = renamePage.hidden = removePage.hidden = !pageKey.startsWith("page:");
+      renameTemplate.hidden=removeTemplate.hidden=!pageKey.startsWith("template:");
       treeHost.replaceChildren();
       choices.replaceChildren();
       for (const [name, section] of Object.entries(sections)) {
         if (name === "consultation" && !isCategory()) continue;
-        if (pageKey !== "home" && !["layout","design","consultation","header","footer","contact"].includes(name)) continue;
+        if (name === "brandProfiles" && pageKey !== "brands") continue;
+        if (name === "pageSettings" && !pageKey.startsWith("page:")) continue;
+        if (pageKey !== "home" && !["layout","design","consultation","header","footer","contact","brandProfiles","pageSettings"].includes(name)) continue;
         const choice = action(section.label, () => selectSection(name, true));
         choice.setAttribute("aria-pressed", String(name === selected));
         choices.append(choice);
       }
       const section = sections[selected];
       const fields = element("div", "", "site-edit-fields");
-      if (selected === "layout") {
+      if (selected === "brandProfiles") {
+        fields.append(makeList("brands","Hồ sơ thương hiệu",[
+          ["name","Tên hiển thị"],["aliases","Tên cũ hoặc tên khác, mỗi tên một dòng","lines"],
+          ["logo","Logo","asset"],["logo_alt","Mô tả logo"],["description","Giới thiệu","textarea"],
+          ["website","Trang web chính thức"],["visible","Hiện trên trang thương hiệu","checkbox"],
+          ["seo.title","Tiêu đề SEO"],["seo.description","Mô tả SEO","textarea"]
+        ]));
+      } else if (selected === "pageSettings") {
+        const prefix = "layout.pageSettings." + pageKey.slice(5);
+        fields.append(makeField(prefix+".template","Mẫu bố cục","select",Object.entries(session.value.layout?.templateNames||{})));
+        for (const [suffix,label,type] of [
+          ["visible","Cho phép khách truy cập","checkbox"], ["seo.title","Tiêu đề SEO","text"],
+          ["seo.description","Mô tả SEO","textarea"], ["seo.image","Ảnh chia sẻ","asset"],
+          ["seo.canonical","URL chính","text"]
+        ]) fields.append(makeField(prefix+"."+suffix,label,type));
+      } else if (selected === "layout") {
         const native = {hero:"hero",categories:"showcase",about:"about",contact:"contact"};
         function activeSection() {
           if (pageKey !== "home") return;
@@ -1291,7 +1404,7 @@
         input.add(new Option("Mặc định", ""));
         options.forEach(([key, label]) => input.add(new Option(label, key)));
         if (value != null && ![...input.options].some(option => option.value === String(value))) input.add(new Option(value, value));
-      } else if (type === "textarea") {
+      } else if (type === "textarea" || type === "lines") {
         input = element("textarea");
         input.rows = 3;
       } else {
@@ -1300,7 +1413,7 @@
         if (type === "number") [input.min, input.max, , input.step = "1"] = options;
       }
       if (type === "checkbox") input.checked = value !== false;
-      else input.value = value ?? "";
+      else input.value = type === "lines" ? (value || []).join("\n") : value ?? "";
       if (/(^|\.)(?:url|\w+_cta_url)$/.test(path)) {
         const routes = element("select");
         routes.setAttribute("aria-label","Chọn liên kết nội bộ");
@@ -1346,7 +1459,7 @@
           const url = new URL(input.value, indexURL);
           if (url.protocol !== "https:" && url.origin !== indexURL.origin) return;
           image.hidden = false;
-          image.src = url.href;
+          image.src = window.MHMediaDraft.imageURL(input.value) || url.href;
         } catch {}
       }
       input.addEventListener("input", () => {
@@ -1354,7 +1467,7 @@
         inputSnapshot ??= clone(session.value);
         const next = type === "checkbox" ? input.checked
           : type === "number" ? input.value === "" ? undefined : input.valueAsNumber
-          : input.value;
+          : type === "lines" ? input.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean) : input.value;
         write(session.value, path, next);
         if (image) updateAsset();
         if (selected === "seo") properties.querySelector("[data-seo-preview]")?.replaceWith(makeSearchPreview());
@@ -1372,7 +1485,7 @@
       list.forEach((record, index) => {
         const card = element("details", "", "site-edit-item");
         card.open = openItem === `${path}.${index}`;
-        const name = record?.title || record?.label || record?.caption || record?.alt || record?.key || `Mục ${index + 1}`;
+        const name = record?.name || record?.title || record?.label || record?.caption || record?.alt || record?.key || `Mục ${index + 1}`;
         card.append(element("summary", name));
         card.addEventListener("toggle", () => { if (card.open) openItem = `${path}.${index}`; });
         schema.forEach(([key, title, type, options]) => card.append(makeField(`${path}.${index}.${key}`, title, type, options)));
@@ -1405,7 +1518,13 @@
         });
         const copy = action("Nhân bản", () => {
           checkpoint();
-          list.splice(index + 1, 0, clone(record));
+          const item = clone(record);
+          if (path === "brands") {
+            item.id = "brand-" + crypto.randomUUID();
+            item.name = String(record.name || "").slice(0,138) + " (bản sao)";
+            item.aliases = [];
+          }
+          list.splice(index + 1, 0, item);
           openItem = `${path}.${index + 1}`;
           drawFields();
           update();
@@ -1417,7 +1536,7 @@
       if (!list.length) items.append(element("p", "Chưa có mục nào.", "muted"));
       fieldset.append(items, action("Thêm mục", () => {
         checkpoint();
-        write(session.value, path, [...list, {}]);
+        write(session.value, path, [...list, path === "brands" ? {id:"brand-"+crypto.randomUUID(),name:""} : {}]);
         openItem = `${path}.${list.length}`;
         drawFields();
         properties.querySelector("details[open] :is(input, textarea)")?.focus();

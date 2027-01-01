@@ -12,19 +12,23 @@ const menu = document.querySelector("#menu");
 const theme = document.querySelector("#theme");
 const storeKey = "minh-hai-staging-workspace-catalog-v1";
 const pagesRoot = new URL("https://haidn-bhld.github.io/minh-hai-admin-staging/");
-let baseSHA, busy=false;
+let baseSHA, busy=false, catalogUndo=[], catalogRedo=[];
 const catalogFileNames = ["products", "categories"];
 const sections = {
   "tong-quan": "Tổng quan",
   "san-pham": "Sản phẩm",
   "danh-muc": "Danh mục",
   "thuong-hieu": "Thương hiệu",
+  "thu-vien": "Thư viện ảnh",
+  seo: "Trung tâm SEO",
+  "ban-nhap": "Bản nháp",
+  "an-toan": "Bảo mật & khôi phục",
   "giao-dien": "Giao diện & Nội dung",
 };
 let products, categories, catalogBase, storedDraftRaw, draft, sourceChanged;
 let editing, copyTemplate, initialForm, toastTimer, undoFocus;
 let categoryEditing, initialCategoryForm, categoryFocus, categoryQuery = "";
-const view = { query: "", category: "", layout: "table", missingImage: false };
+const view = { query: "", category: "", layout: "table", missingImage: false, sort: "original" };
 
 function node(tag, content, className) {
   const item = document.createElement(tag);
@@ -86,7 +90,89 @@ function downloadCatalogArchive() {
   } catch { notify("Không tải được kho bản nháp."); }
 }
 
-function saveCatalog(next) {
+function readCatalogArchive() {
+  const entries=JSON.parse(localStorage.getItem(catalogArchiveKey)||"[]");
+  if(!Array.isArray(entries)) throw new Error("Không đọc được kho bản nháp.");
+  return entries;
+}
+function writeCatalogArchive(entries) {
+  localStorage.setItem(catalogArchiveKey,JSON.stringify(entries));
+}
+function namedDrafts() {
+  heading("Bản nháp catalog");
+  const panel = node("section","","panel");
+  panel.append(studioLink("Mở bản nháp website và lịch sử","#giao-dien"));
+  const copy = button("Lưu bản sao có tên",()=>{
+    const name=prompt("Tên bản nháp catalog")?.trim().slice(0,100);
+    if(!name)return;
+    try{
+      if(storedDraftRaw!==localStorage.getItem(storeKey)) throw new Error("Nháp đã đổi ở tab khác. Hãy tải lại.");
+      const raw=JSON.stringify({base:catalogBase,baseSHA,products,categories});
+      writeCatalogArchive([...readCatalogArchive(),{id:crypto.randomUUID(),at:new Date().toISOString(),name,raw}]);
+      render();
+    }catch(error){notify(error.message);}
+  });
+  panel.append(copy);
+  const history=node("ul");
+  try {
+    const archive=readCatalogArchive();
+    for(const [index,item] of archive.entries()){
+      const row=node("li");
+      const name=item.name||"Nháp đã cất";
+      const revision=JSON.parse(item.raw);
+      const label=node("strong",name+" · "+(revision.baseSHA||"").slice(0,7));
+      row.append(label);
+      const open=button("Mở lại",async()=>{
+        if(!confirm("Cất nháp đang mở rồi mở bản đã chọn?"))return;
+        try{
+          const raw=localStorage.getItem(storeKey);
+          if(raw!==storedDraftRaw) throw new Error("Nháp đã đổi ở tab khác. Hãy tải lại.");
+          const current=readCatalogArchive();
+          if(JSON.stringify(current)!==JSON.stringify(archive)) throw new Error("Kho nháp đã đổi ở tab khác.");
+          if(raw&&raw!==item.raw&&!current.some(entry=>entry.raw===raw)){
+            current.push({id:crypto.randomUUID(),at:new Date().toISOString(),name:"Nháp cất khi mở bản khác",raw});
+            writeCatalogArchive(current);
+          }
+          localStorage.setItem(storeKey,item.raw);
+          await load();
+        }catch(error){notify(error.message);}
+      });
+      const mutate=(update)=>{
+        try{
+          const current=readCatalogArchive();
+          if(JSON.stringify(current)!==JSON.stringify(archive)) throw new Error("Kho nháp đã đổi ở tab khác.");
+          update(current);
+          writeCatalogArchive(current);
+          render();
+        }catch(error){notify(error.message);}
+      };
+      row.append(open,button("Đổi tên",()=>{
+        const value=prompt("Tên bản nháp",name)?.trim().slice(0,100);
+        if(value)mutate(entries=>{entries[index]={...entries[index],name:value};});
+      }),button("Nhân bản",()=>{
+        mutate(entries=>entries.push({...item,id:crypto.randomUUID(),name:name.slice(0,88)+" (bản sao)"}));
+      }),button("Xóa",()=>{
+        if(confirm("Xóa bản sao này khỏi kho nháp trình duyệt?"))mutate(entries=>entries.splice(index,1));
+      }));
+      history.append(row);
+    }
+  }catch(error){panel.append(node("p",error.message));}
+  if(!history.childElementCount) history.append(node("li","Chưa có bản sao được lưu."));
+  panel.append(history);
+  main.append(panel);
+  localNotice();
+}
+function catalogHistory(from,to) {
+  if(!from.length)return;
+  const before={products,categories};
+  const error=saveCatalog(from.at(-1),false);
+  if(error){notify(error);return;}
+  from.pop();
+  to.push(before);
+  render();
+}
+
+function saveCatalog(next,recordHistory=true) {
   if (busy || sourceChanged) return "Bản nháp đang xử lý hoặc cần đối chiếu SHA gốc.";
   try {
     next = {
@@ -105,6 +191,10 @@ function saveCatalog(next) {
     storedDraftRaw = raw;
   } catch {
     return "Không lưu được bản nháp trên trình duyệt.";
+  }
+  if(recordHistory) {
+    catalogUndo=[...catalogUndo,{products,categories}].slice(-12);
+    catalogRedo=[];
   }
   ({ products, categories } = next);
   draft = true;
@@ -213,7 +303,7 @@ function catalogLink(label, missingImage = false) {
 function dashboard() {
   heading("Tổng quan", button("+ Thêm sản phẩm", () => openEditor(null), "primary"));
   if (draft) localNotice();
-  else main.append(node("p", "Đang xem dữ liệu từ website local.", "muted"));
+  else main.append(node("p", "Đang xem dữ liệu staging đã xác minh.", "muted"));
   const metrics = node("div", "", "metrics");
   const counts = [
     ["Sản phẩm", products.length],
@@ -273,9 +363,13 @@ function publishControls() {
   const controls=node("div","","catalog-actions");
   const status=node("a","Trạng thái xuất bản","catalog-preview");
   status.href="/admin/publish";
-  controls.append(status,button("Đối chiếu bản đang phục vụ",load));
+  const undo=button("Hoàn tác catalog",()=>catalogHistory(catalogUndo,catalogRedo));
+  const redo=button("Làm lại catalog",()=>catalogHistory(catalogRedo,catalogUndo));
+  undo.disabled=!catalogUndo.length||sourceChanged||busy;
+  redo.disabled=!catalogRedo.length||sourceChanged||busy;
+  controls.append(status,button("Đối chiếu bản đang phục vụ",load),undo,redo);
   if (localStorage.getItem(catalogArchiveKey)) controls.append(button("Tải bản nháp đã cất",downloadCatalogArchive));
-  if (!draft||sourceChanged) return controls;
+  if ((!draft&&!window.MHMediaDraft.removals(baseSHA).length)||sourceChanged) return controls;
   const action=button("Kiểm tra và xuất bản",async()=>{
     if(busy)return;
     busy=true;
@@ -386,7 +480,12 @@ function catalog() {
   const count = node("p", "", "muted");
   count.setAttribute("role", "status");
   const results = node("div");
-  filters.append(query, category, missing, layout);
+  const sort=node("select");
+  sort.setAttribute("aria-label","Sắp xếp sản phẩm");
+  sort.append(new Option("Thứ tự catalog","original"),new Option("Tên A–Z","name"),new Option("Thương hiệu","brand"));
+  sort.value=view.sort;
+  sort.addEventListener("change",()=>{view.sort=sort.value;showResults();});
+  filters.append(query, category, sort, missing, layout);
   main.append(filters, count, results);
 
   const names = new Map(categories.map(c => [c.key, c.name]));
@@ -397,6 +496,10 @@ function catalog() {
       (!view.missingImage || !product.image?.trim()) &&
       textKey([product.name, product.sku, product.brand, categoryLabels(product)].join(" ")).includes(textKey(view.query.trim()))
     );
+    if (view.sort==="name" || view.sort==="brand") {
+      const field=view.sort;
+      matches.sort((a,b)=>String(a.product[field]||"").localeCompare(String(b.product[field]||""),"vi"));
+    }
     missing.setAttribute("aria-pressed", String(view.missingImage));
     missing.classList.toggle("primary", view.missingImage);
     count.textContent = `${matches.length} sản phẩm`;
@@ -429,7 +532,7 @@ function catalog() {
       row.insertCell().append(thumbnail(product, true));
       row.insertCell().textContent = product.name;
       row.insertCell().textContent = categoryLabels(product) || "—";
-      row.insertCell().textContent = product.brand || "—";
+      row.insertCell().textContent = (product.brand || "—") + (product.visible===false?" · Đang ẩn":"");
       row.insertCell().append(productActions(product, index));
     }
     wrap.append(table);
@@ -535,7 +638,7 @@ function categoryList() {
       edit.setAttribute("aria-label", `Chỉnh sửa danh mục ${category.name}`);
       const remove = button("Xóa", () => removeCategory(category), "catalog-danger");
       remove.setAttribute("aria-label", `Xóa danh mục ${category.name}`);
-      controls.append(edit, remove);
+      controls.append(edit,button("Nhân bản",()=>openCategoryEditor(null,category)), remove);
       card.append(handle, info, controls);
       list.append(card);
     }
@@ -572,13 +675,14 @@ function syncTypeLabel() {
 }
 categoryForm.elements.type.addEventListener("change", syncTypeLabel);
 
-function openCategoryEditor(category = null) {
+function openCategoryEditor(category = null, copy = null) {
   categoryEditing = category;
   categoryFocus = document.activeElement;
   categoryForm.reset();
   const fields = categoryForm.elements;
-  const current = category || {};
-  document.querySelector("#category-editor-title").textContent = category ? "Chỉnh sửa danh mục" : "Thêm danh mục";
+  const copied = copy ? {...copy,name:copy.name.slice(0,105)+" (bản sao)",key:"",path:""} : null;
+  const current = category || copied || {};
+  document.querySelector("#category-editor-title").textContent = category ? "Chỉnh sửa danh mục" : copy ? "Nhân bản danh mục" : "Thêm danh mục";
   fields.parent.replaceChildren(new Option("Không có nhóm cha", ""),
     ...categoryParentOptions(current.key, categories).map(item => new Option(item.name, item.key)));
   if (current.parent && !Array.from(fields.parent.options).some(option => option.value === current.parent)) {
@@ -591,6 +695,8 @@ function openCategoryEditor(category = null) {
     fields.type.add(legacy);
   }
   for (const name of ["name", "key", "parent", "type", "type_label", "filter", "description", "image", "image_alt"]) fields[name].value = current[name] || "";
+  fields.visible.checked=current.visible!==false;
+  loadSEOFields(categoryForm,current);
   const groups = new Set(categories.map(item => item.type_label).filter(Boolean));
   document.getElementById("custom-groups").replaceChildren(...Array.from(groups, value => new Option(value, value)));
   syncTypeLabel();
@@ -598,6 +704,7 @@ function openCategoryEditor(category = null) {
   for (const position of ["home", "menu", "filter"]) fields[`show_${position}`].checked = current.placements?.[position] !== false;
   fields.key.readOnly = Boolean(category);
   fields.key.dataset.manual = "";
+  if (copy) fields.key.value=catalogSlug(current.name).slice(0,70)+"-"+crypto.randomUUID().slice(0,8);
   fields.public_path.value = current.path || (current.key ? `danh-muc/?category=${encodeURIComponent(current.key)}` : "");
   showFormError(categoryForm, "");
   initialCategoryForm = formSnapshot(categoryForm);
@@ -654,11 +761,12 @@ categoryForm.addEventListener("submit", event => {
   }
   const nextCategory = {
     ...categoryEditing, id: categoryEditing?.id || `category-${crypto.randomUUID()}`,
-    key, name, parent, type, type_label: type === "custom" ? typeLabel : "",
+    key, name, parent, type, visible:fields.has("visible"), type_label: type === "custom" ? typeLabel : "",
     placements: { ...categoryEditing?.placements, home: fields.has("show_home"), menu: fields.has("show_menu"), filter: fields.has("show_filter") },
     image: fields.get("image"), image_alt: fields.get("image_alt").trim(),
     filter: fields.get("filter").trim(), description: fields.get("description").trim(),
   };
+  saveSEOFields(nextCategory, fields);
   if (!nextCategory.path && !nextCategory.slug) nextCategory.slug = catalogSlug(categoryEditing?.name) || key;
   if (!categoryEditing && categories.some(item => !item.path &&
       catalogSlug(item.slug || item.name || item.key) === nextCategory.slug)) {
@@ -675,6 +783,142 @@ categoryForm.addEventListener("submit", event => {
   render();
   notify("Đã lưu danh mục vào bản nháp.");
 });
+
+function loadSEOFields(form,record) {
+  form.elements.seo_title.value = record.seo?.title || "";
+  form.elements.seo_description.value = record.seo?.description || "";
+}
+
+function saveSEOFields(record,fields) {
+  const title=fields.get("seo_title").trim();
+  const description=fields.get("seo_description").trim();
+  if (record.seo || title || description) record.seo = {...record.seo,title,description};
+}
+
+function studioLink(label,target) {
+  const link=node("a",label);
+  link.href=target;
+  return link;
+}
+
+function mediaLibrary() {
+  const snapshot=window.MHWorkspaceSnapshot;
+  const panel=node("section","","panel");
+  panel.append(node("h2","Thư viện ảnh"),publishControls());
+  const add=button("Thêm ảnh nháp",()=>window.MHMedia.pickImage("",()=>render()),"primary");
+  add.disabled=sourceChanged;
+  const search=node("input");
+  search.type="search";
+  search.placeholder="Tìm tên ảnh";
+  search.setAttribute("aria-label","Tìm tên ảnh");
+  const list=node("div","","media-library-items");
+  const usage = new Map();
+  function index(value, label) {
+    if (typeof value==="string") {
+      const path=value.replace(/^\//,"");
+      if (!usage.has(path)) usage.set(path,new Set());
+      usage.get(path).add(label);
+    } else if (value&&typeof value==="object") Object.values(value).forEach(item=>index(item,label));
+  }
+  const savedSite=window.MHWorkspaceSnapshot?.site;
+  index(savedSite,"Website đã xuất bản");
+  const snapshotSite=window.MinhHaiSiteEditor.pendingData();
+  if (snapshotSite) index(snapshotSite,"Website đang sửa");
+  products.forEach(product=>index(product,product.name));
+  categories.forEach(category=>index(category,category.name));
+  const pending=window.MHMediaDraft.list(baseSHA);
+  function draw() {
+    list.replaceChildren();
+    const queued=new Set(window.MHMediaDraft.removals(baseSHA));
+    const images=new Map(snapshot.media.map(path=>[path, {name:path.split("/").at(-1),live:true}]));
+    for(const image of pending) if(!images.has(image.path)) images.set(image.path,{name:image.name||"Ảnh nháp",live:false});
+    for(const [path,image] of images) {
+      if (!textKey(image.name+" "+path).includes(textKey(search.value))) continue;
+      const item=node("article","","panel media-library-item");
+      const picture=node("img");
+      picture.loading="lazy";
+      picture.alt="";
+      picture.src=window.MHMediaDraft.imageURL(path)||new URL(path,pagesRoot).href;
+      const sources=usage.get(path);
+      item.append(picture,node("strong",image.name),node("p",image.live?"Đã xuất bản":"Ảnh nháp"));
+      item.append(node("p",sources?.size ? "Đang dùng tại "+[...sources].join(", ") : "Chưa thấy vị trí sử dụng"));
+      if (image.live) {
+        const remove=button(queued.has(path)?"Giữ lại ảnh":"Gỡ ở lần xuất bản tới",()=>{
+          try { window.MHMediaDraft.toggleRemoval(baseSHA,path); render(); }
+          catch { notify("Không lưu được lựa chọn gỡ ảnh."); }
+        });
+        remove.disabled=sourceChanged || Boolean(sources?.size&&!queued.has(path));
+        item.append(remove);
+      }
+      list.append(item);
+    }
+    if(!list.childElementCount) list.append(node("p","Không có ảnh phù hợp."));
+  }
+  search.addEventListener("input",draw);
+  panel.append(add,search,list);
+  main.append(panel);
+  localNotice();
+  draw();
+}
+
+function seoCenter() {
+  const panel=node("section","","panel");
+  panel.append(node("h2","Trung tâm SEO"));
+  const website=window.MHWorkspaceSnapshot.site;
+  const actual=[];
+  actual.push({name:"Trang chủ",old:website,link:pagesRoot.href,edit:studioLink("Chỉnh SEO website","#giao-dien")});
+  for(const category of categories) actual.push({
+    name:category.name,old:category,link:new URL(category.path||"danh-muc/?category="+encodeURIComponent(category.key),pagesRoot).href,
+    edit:button("Chỉnh SEO danh mục",()=>openCategoryEditor(category))
+  });
+  products.forEach((product,i)=>actual.push({
+    name:product.name,old:product,link:new URL("san-pham/chi-tiet.html?sp="+encodeURIComponent(productSlug(product)),pagesRoot).href,
+    edit:button("Chỉnh SEO sản phẩm",()=>openEditor(i))
+  }));
+  const duplicates=new Map();
+  actual.forEach(item=>duplicates.set(item.link,(duplicates.get(item.link)||0)+1));
+  const list=node("ul","","seo-audit-list");
+  for(const item of actual) {
+    const row=node("li","","panel");
+    const issues=[];
+    if (!item.old.seo?.title?.trim()) issues.push("Chưa có tiêu đề SEO riêng");
+    if (!item.old.seo?.description?.trim()) issues.push("Chưa có mô tả SEO riêng");
+    if (item.old.image&&!item.old.image_alt&&!item.old.seo?.alt) issues.push("Thiếu mô tả ảnh");
+    if (duplicates.get(item.link)>1) issues.push("Trùng URL");
+    row.append(studioLink(item.name,item.link),node("p",issues.join(" · ")||"Có tiêu đề và mô tả SEO riêng"),item.edit);
+    list.append(row);
+  }
+  panel.append(list);
+  main.append(panel);
+}
+
+async function recoveryCenter() {
+  const panel=node("section","","panel");
+  const status=node("p","Đang xác minh phiên và dữ liệu staging…");
+  status.setAttribute("role","status");
+  panel.append(node("h2","Bảo mật & khôi phục"),status,
+    studioLink("Trạng thái triển khai, gửi lại và khôi phục","/admin/publish"));
+  main.append(panel);
+  try {
+    const response=await fetch("/api/session",{cache:"no-store",redirect:"error"});
+    if (!response.ok) throw new Error("Phiên không còn được xác minh. Mở /admin/ để đăng nhập lại.");
+    const session=await response.json();
+    if (!panel.isConnected) return;
+    status.textContent="Đã xác minh phiên quản trị GitHub.";
+    panel.append(node("p","Repository: "+session.repository),
+      node("p","Phiên hết hạn: "+new Date(session.expiresAt).toLocaleString("vi")),
+      node("p","SHA Pages đã xác minh: "+window.MHWorkspaceSnapshot.base));
+    const receipts=session.recentClosures;
+    if (Array.isArray(receipts) && receipts.length) {
+      const list=node("ul");
+      for(const result of receipts) list.append(node("li",
+        [result.at,result.reason,result.status].filter(Boolean).join(" · ")));
+      if (list.textContent.trim()) panel.append(node("h3","Phiên đã đóng gần đây"),list);
+    }
+  } catch (error) {
+    if (panel.isConnected) status.textContent=error.message;
+  }
+}
 
 function brandGroups() {
   const groups = new Map();
@@ -726,7 +970,7 @@ function openBrandEditor(name, count) {
 
 function brandList() {
   const panel = node("section", "", "panel");
-  panel.append(node("h2", "Thương hiệu trong catalog"), publishControls());
+  panel.append(node("h2", "Thương hiệu trong catalog"),studioLink("Hồ sơ thương hiệu trong Visual Editor","#giao-dien"), publishControls());
   const filter = node("input");
   filter.type = "search";
   filter.placeholder = "Tìm thương hiệu";
@@ -765,7 +1009,7 @@ function render() {
   main.replaceChildren();
   main.classList.toggle("is-site-editor",current==="giao-dien");
   if(current==="giao-dien")window.MinhHaiSiteEditor.mount(main,notify);
-  else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList, "thuong-hieu": brandList })[current]();
+  else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList, "thuong-hieu": brandList, "thu-vien": mediaLibrary, seo: seoCenter, "ban-nhap": namedDrafts, "an-toan": recoveryCenter })[current]();
 }
 
 function openEditor(index, template = null) {
@@ -783,7 +1027,12 @@ function openEditor(index, template = null) {
   for (const key of ["name", "category", "brand", "image", "image_alt", "description", "slug", "details"]) {
     form.elements[key].value = product[key] ?? "";
   }
+  const profiles = window.MHWorkspaceSnapshot?.site?.brands || [];
+  form.elements.brand_id.replaceChildren(new Option("Theo tên hiện có",""), ...profiles.map(profile => new Option(profile.name,profile.id)));
+  form.elements.brand_id.value = product.brand_id || "";
   document.querySelector("#studio-brand-options").replaceChildren(...brandGroups().map(([name]) => new Option(name)));
+  form.elements.visible.checked=product.visible!==false;
+  loadSEOFields(form,product);
   imagePicker(form);
   const options = new Map(categories.map(category => [category.key, category.name]));
   const selected = productCategoryKeys(product).filter(key => key !== product.category);
@@ -813,6 +1062,10 @@ function syncCategoryOptions() {
   }
 }
 form.elements.category.addEventListener("change", syncCategoryOptions);
+form.elements.brand_id.addEventListener("change", () => {
+  const profile = window.MHWorkspaceSnapshot?.site?.brands?.find(item => item.id === form.elements.brand_id.value);
+  if (profile && !form.elements.brand.value.trim()) form.elements.brand.value = profile.name;
+});
 
 function closeEditor() {
   if (initialForm === formSnapshot(form) || confirm("Bỏ các chỉnh sửa chưa lưu?")) dialog.close();
@@ -831,6 +1084,9 @@ form.addEventListener("submit", event => {
   const fields = new FormData(form);
   const values = Object.fromEntries([...fields].filter(([key]) => key !== "categories")
     .map(([key, value]) => [key, value.trim()]));
+  values.visible=fields.has("visible");
+  delete values.seo_title;
+  delete values.seo_description;
   values.categories = fields.getAll("categories").filter(key => key !== values.category);
   if (!values.name || !values.brand || !values.category) { showFormError(form, "Nhập tên, danh mục chính và thương hiệu sản phẩm."); return; }
   if (values.slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(values.slug)) {
@@ -843,9 +1099,11 @@ form.addEventListener("submit", event => {
   const old = editing === null ? null : products[editing];
   // Keep the original spelling and whitespace of legacy data when editing other fields.
   for (const key of Object.keys(values)) {
-    if (old && key !== "categories" && old[key] === fields.get(key)) values[key] = old[key];
+    if (old && !["categories","visible"].includes(key) && old[key] === fields.get(key)) values[key] = old[key];
   }
   const item = preserveProductURL(old, { ...old, ...copyTemplate, ...values });
+  saveSEOFields(item,fields);
+  if (!item.brand_id) delete item.brand_id;
   const slug = productSlug(item);
   if (products.some((product, index) => index !== editing &&
       (productSlug(product) === slug || productSlugAliases(product).includes(slug)))) {
@@ -871,6 +1129,8 @@ async function load() {
     const incoming=await response.json();
     if(!response.ok)throw new Error(incoming.message||"Hãy đăng nhập lại để tiếp tục.");
     window.MHWorkspaceSnapshot=incoming;
+    catalogUndo=[];
+    catalogRedo=[];
     ({products,categories,base:baseSHA}=incoming);
     catalogBase={products,categories};
     draft=false;sourceChanged=false;

@@ -149,3 +149,15 @@ export function duplicateProductDraft(product, products) {
   }
   return draft;
 }
+
+// Existing product labels and URLs remain valid when a profile is added.
+export function brandProfile(product, profiles = []) {
+  if (product.brand_id) return profiles.find(profile => profile.id === product.brand_id);
+  const key = value => String(value || "").trim().normalize("NFC").toLocaleLowerCase("vi");
+  const wanted = key(product.brand);
+  return wanted && profiles.find(profile => [profile.name, ...(profile.aliases || [])].some(name => key(name) === wanted));
+}
+
+export function profileLabel(product, profiles) {
+  return brandProfile(product, profiles)?.name || String(product.brand || "").trim();
+}

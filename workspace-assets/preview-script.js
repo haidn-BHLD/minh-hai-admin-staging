@@ -1,12 +1,13 @@
 (async () => {
-  const { catalogImageURL, productCategoryKeys, productSlug } = await import("./catalog-model.mjs");
+  const { brandProfile, profileLabel, catalogImageURL, productCategoryKeys, productSlug } = await import("./catalog-model.mjs");
   const root = document.body?.dataset.root || "../";
   let categories = [], products = [], activeCategory = "all", activeBrand = "all", currentPage = 1;
   const PAGE_SIZE = 8;
   const search = document.querySelector("#product-search");
   const status = document.querySelector("#product-search-status");
   const reset = document.querySelector("#reset-catalog");
-  let searchTerms = [];
+  let searchTerms = [], profiles = [], siteFromPreview = false;
+  const brandKey = product => brandProfile(product,profiles)?.id || (product.brand || "").trim();
   let catalogUnavailable = false;
   const searchKey = value => String(value ?? "").toLocaleLowerCase("vi").normalize("NFD")
     .replace(/\p{Diacritic}/gu, "").replaceAll("đ","d").trim();
@@ -35,9 +36,11 @@
 
   function renderBrands(){
     const select=document.getElementById("brand-filter"); if(!select)return;
-    const brands=[...new Set(products.map(p=>(p.brand||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"vi"));
-    select.innerHTML='<option value="all">Tất cả thương hiệu</option>'+brands.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join("");
-    if(brands.includes(activeBrand)) select.value=activeBrand;
+    const brands=new Map(products.map(p=>[brandKey(p),profileLabel(p,profiles)]).filter(([id])=>id));
+    for (const profile of profiles) if (profile.visible !== false) brands.set(profile.id,profile.name);
+    select.replaceChildren(new Option("Tất cả thương hiệu","all"),
+      ...[...brands].sort((a,b)=>a[1].localeCompare(b[1],"vi")).map(([id,name])=>new Option(name,id)));
+    if(brands.has(activeBrand)) select.value=activeBrand;
     select.onchange=e=>{activeBrand=e.target.value;currentPage=1;renderProducts(true);};
   }
 
@@ -46,7 +49,7 @@
     return window.MHDesign.productCard({
       href: productHref(p), img: catalogImageURL(p.image, root),
       name: p.name || "Sản phẩm bảo hộ", alt: p.image_alt || p.seo?.alt || p.name || "Sản phẩm bảo hộ",
-      brand: p.brand || "Đang cập nhật", description: p.description || "Xem thông tin chi tiết sản phẩm.",
+      brand: profileLabel(p,profiles) || "Đang cập nhật", description: p.description || "Xem thông tin chi tiết sản phẩm.",
       category: m.name || "Bảo hộ lao động", visual: m.visual || "visual-dark", glyph: m.glyph || "PPE",
     });
   }
@@ -65,7 +68,9 @@
 
   function renderProducts(scroll=false){
     const grid=document.getElementById("product-grid"); if(!grid)return;
-    const pageKey = activeBrand === "all" ? "catalog" : "brand:" + activeBrand;
+    const selectedProfile=profiles.find(profile=>profile.id===activeBrand);
+    const currentBrand=selectedProfile && products.find(product=>brandKey(product)===activeBrand)?.brand;
+    const pageKey = activeBrand === "all" || (selectedProfile&&!currentBrand) ? "catalog" : "brand:" + (currentBrand || activeBrand);
     if (document.body.dataset.pageKey !== pageKey) {
       document.body.dataset.pageKey = pageKey;
       document.dispatchEvent(new Event("mh-page-ready"));
@@ -79,9 +84,9 @@
     const filtered = products.filter(product => {
       const keys = productCategoryKeys(product);
       if (activeCategory !== "all" && !keys.includes(activeCategory)) return false;
-      if (activeBrand !== "all" && (product.brand || "").trim() !== activeBrand) return false;
+      if (activeBrand !== "all" && brandKey(product) !== activeBrand) return false;
       if (!searchTerms.length) return true;
-      const keywords = searchKey([product.name, product.sku, product.brand,
+      const keywords = searchKey([product.name, product.sku, product.brand, profileLabel(product,profiles),
         ...keys.map(key => categoryMeta(key).name)].join(" "));
       return searchTerms.every(term => keywords.includes(term));
     });
@@ -94,9 +99,13 @@
   }
 
   function applyQuery(){
-    const qs=new URLSearchParams(location.search); const c=qs.get("category"), b=qs.get("brand");
+    const qs=new URLSearchParams(location.search); const c=qs.get("category"), b=document.body.dataset.brandId||qs.get("brand");
     if(c && categories.some(x=>x.key===c)) activeCategory=c;
-    if (b && products.some(product => (product.brand || "").trim() === b)) activeBrand = b;
+    if (b) {
+      const profile=profiles.find(item=>item.id===b||[item.name,...(item.aliases||[])].includes(b));
+      const item=products.find(product=>(product.brand||"").trim()===b);
+      if (profile || item) activeBrand=profile?.id || brandKey(item);
+    }
     if (search) {
       search.value = qs.get("q") || "";
       searchTerms = searchKey(search.value).split(/\s+/).filter(Boolean);
@@ -107,9 +116,10 @@
     const grid = document.getElementById("product-grid");
     window.MHDesign.status(grid, "loading", "Đang tải sản phẩm…", null, Boolean(grid?.querySelector(".product-card")));
     try{
-      const [cr,pr]=await Promise.all([window.MHData.fetch(joinRoot("data/categories.json"),{cache:"no-store"}),window.MHData.fetch(joinRoot("data/products.json"),{cache:"no-store"})]);
+      const [cr,pr,sr]=await Promise.all(["categories","products","site"].map(name=>window.MHData.fetch(joinRoot("data/"+name+".json"),{cache:"no-store"})));
       if(!cr.ok||!pr.ok)throw new Error("catalog fetch failed");
       const cd=await cr.json(),pd=await pr.json(); categories=Array.isArray(cd)?cd:(cd.categories||[]); products=Array.isArray(pd)?pd:(pd.products||[]);
+      if (sr.ok&&!siteFromPreview) profiles=(await sr.json()).brands || [];
       catalogUnavailable = false;
     }catch(e){console.warn(e);catalogUnavailable=true;}
     if (catalogUnavailable) { renderProducts(); return; }
@@ -117,6 +127,11 @@
     const filterBtn=document.querySelector(`[data-filter="${CSS.escape(activeCategory)}"]`); if(filterBtn){document.querySelectorAll("[data-filter]").forEach(x=>x.classList.remove("active"));filterBtn.classList.add("active");}
     renderProducts();
   }
+  document.addEventListener("mh-site-data", event => {
+    siteFromPreview = true;
+    profiles = event.detail?.brands || [];
+    if (products.length) { applyQuery(); renderBrands(); renderProducts(); }
+  });
   search?.addEventListener("input", () => {
     searchTerms = searchKey(search.value).split(/\s+/).filter(Boolean);
     currentPage = 1;

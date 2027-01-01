@@ -169,3 +169,28 @@ test("reject overrides outside their page, invalid media and unsafe video source
   ];
   for(const input of bad)await assert.rejects(validateSnapshot(input));
 });
+
+test("brand IDs and page settings remain compatible with older Workspace revisions",async()=>{
+  const input=files();
+  const site=JSON.parse(new TextDecoder().decode(input.get("data/site.json")));
+  const productFile=JSON.parse(new TextDecoder().decode(input.get("data/products.json")));
+  const product=productFile.products[0];
+  site.brands=[{id:"brand-demo",name:"Hãng Minh họa",aliases:[product.brand],visible:true,seo:{title:"Hãng Minh họa"}}];
+  site.layout={...site.layout,pageNames:{demo:"Bài viết"},
+    templateNames:{"custom-demo":"Mẫu giới thiệu"},
+    pages:{"template:custom-demo":[{id:"heading-demo",type:"heading",props:{text:"Mẫu giới thiệu"}}]},
+    pageSettings:{demo:{visible:false,template:"custom-demo",seo:{title:"Bài viết",description:"Mô tả"}}}};
+  product.brand_id="brand-demo";
+  const write=()=>{
+    input.set("data/site.json",Buffer.from(JSON.stringify(site)));
+    input.set("data/products.json",Buffer.from(JSON.stringify(productFile)));
+  };
+  write(); await validateSnapshot(input);
+  site.layout.pageSettings.demo.template="custom-missing";
+  write(); await assert.rejects(()=>validateSnapshot(input),/mẫu trang không tồn tại/);
+  site.layout.pageSettings.demo.template="custom-demo";
+  site.brands.push({id:"brand-other",name:"hãng minh họa"});
+  write(); await assert.rejects(()=>validateSnapshot(input),/bị trùng/);
+  site.brands=[];
+  write(); await assert.rejects(()=>validateSnapshot(input),/thương hiệu không tồn tại/);
+});

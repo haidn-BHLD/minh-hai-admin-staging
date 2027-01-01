@@ -23,6 +23,19 @@
     if (!image || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.contents)) return "";
     return "data:image/" + (match[1] === "jpg" ? "jpeg" : match[1]) + ";base64," + image.contents;
   }
+  const removalKey = key + "-remove";
+  function removals(base) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(removalKey));
+      return saved?.base === base && Array.isArray(saved.paths) ? saved.paths : [];
+    } catch { return []; }
+  }
+  function toggleRemoval(base,path) {
+    const paths = new Set(removals(base));
+    if (paths.has(path)) paths.delete(path);
+    else paths.add(path);
+    localStorage.setItem(removalKey,JSON.stringify({base,paths:[...paths]}));
+  }
   function forPayload(payload) {
     const values = new Set();
     function visit(value) {
@@ -33,6 +46,8 @@
     const media = list(payload.base).filter(image => values.has(image.path))
       .map(({ extension, contents }) => ({ extension, contents }));
     if (media.length) payload.media = media;
+    const removeMedia = removals(payload.base);
+    if (removeMedia.length) payload.removeMedia = removeMedia;
     return payload;
   }
   async function upload(file, base) {
@@ -66,5 +81,5 @@
     }
     return result.path;
   }
-  window.MHMediaDraft = Object.freeze({ list, imageURL, forPayload, upload });
+  window.MHMediaDraft = Object.freeze({ list, imageURL, forPayload, upload, removals, toggleRemoval });
 })();

@@ -8,14 +8,14 @@
   let contactMapURL = "";
   let previewReceived = false;
   // Content pages reuse the approved homepage shell and component renderer.
-  const pageId = document.querySelector("main#top") && new URLSearchParams(location.search).get("trang");
+  const pageId = document.querySelector("main#top") && (document.body.dataset.contentPage || new URLSearchParams(location.search).get("trang"));
   if (pageId) {
     document.body.dataset.pageKey = "page:" + pageId;
     const title = document.createElement("h1");
     title.className = "container mh-page-title";
     document.querySelector("main").replaceChildren(title);
     document.querySelectorAll('a[href^="#"]').forEach(a => a.href = "./" + a.getAttribute("href"));
-    document.querySelector('script[type="application/ld+json"]')?.remove();
+    if (!document.body.hasAttribute("data-published")) document.querySelector('script[type="application/ld+json"]')?.remove();
     const robots = document.querySelector('meta[name="robots"]') || document.createElement("meta");
     robots.name = "robots";
     robots.content = "noindex,follow";
@@ -235,7 +235,7 @@
     applyHeader(header);
     applyContactMap(contact);
     applyFooter(siteData.footer || {},contact);
-    if (document.querySelector("[data-home-hero]")) {
+    if (!pageId && document.querySelector("[data-home-hero]")) {
       const seo = siteData.seo || {};
       if (seo.title) document.title = seo.title;
       for (const [selector,value] of [
@@ -354,14 +354,26 @@
     if (!key) return;
     if (pageId) {
       const label = siteData.layout?.pageNames?.[pageId];
-      const name = typeof label === "string" ? label : "Không tìm thấy trang";
+      const settings = siteData.layout?.pageSettings?.[pageId];
+      const editing = !document.body.hasAttribute("data-published") && window.parent !== window;
+      const visible = typeof label === "string" && (settings?.visible !== false || editing);
+      const name = visible ? label : "Không tìm thấy trang";
       main.querySelector(".mh-page-title").textContent = name;
-      document.title = name + " | " + (siteData.header?.brand_name || "Minh Hải TN");
+      document.title = (visible && settings?.seo?.title) || name + " | " + (siteData.header?.brand_name || "Minh Hải TN");
+      if (!visible) {
+        main.replaceChildren(main.querySelector(".mh-page-title"));
+        window.MHDesign?.apply(siteData.layout?.design,"page");
+        return;
+      }
     }
     const template = window.MHStudio?.templateKey(key);
-    const editingTemplate = window.parent !== window && new URLSearchParams(location.search).get("mh-template") === template;
-    window.MHStudio?.renderPage(main, siteData.layout, siteData, editingTemplate ? template : key);
-    window.MHDesign?.apply(siteData.layout?.design, editingTemplate ? template : key);
+    const requested = new URLSearchParams(location.search).get("mh-template");
+    const isCustom = requested?.startsWith("template:") && Object.hasOwn(siteData.layout?.templateNames||{},requested.slice(9));
+    const editingTemplate = !document.body.hasAttribute("data-published") && window.parent !== window
+      && requested && (requested === template || isCustom);
+    const renderKey=editingTemplate ? requested : key;
+    window.MHStudio?.renderPage(main, siteData.layout, siteData, renderKey);
+    window.MHDesign?.apply(siteData.layout?.design, renderKey);
   }
 
   function renderCompanyHighlights(items) {

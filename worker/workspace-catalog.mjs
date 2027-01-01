@@ -1,6 +1,6 @@
 import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
 import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
-import {check,maxJSON,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
+import {check,maxJSON,mediaPath,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
 
 import {encodedMediaLimit,workspaceImage} from "./workspace-media.mjs";
 
@@ -40,11 +40,13 @@ async function readRequest(req,siteMode,mediaOnly){
   } finally {await reader.cancel();}
   const input=JSON.parse(parts.join(""));
   check(input&&typeof input==="object"&&!Array.isArray(input),"Thiếu dữ liệu bản nháp.");
-  const {media=[],...draft}=input;
+  const {media=[],removeMedia=[],...draft}=input;
   validateJSON(draft);
   check(Array.isArray(media)&&media.length<=2,"Tối đa hai ảnh mới mỗi lần xuất bản.");
+  check(Array.isArray(removeMedia)&&removeMedia.length<=18&&new Set(removeMedia).size===removeMedia.length&&
+    removeMedia.every(path=>typeof path==="string"&&mediaPath.test(path)), "Danh sách gỡ ảnh không hợp lệ.");
   if(mediaOnly){
-    check(Object.keys(draft).length===1&&sha(draft.base)&&media.length===1,"Cần SHA gốc và một ảnh.");
+    check(Object.keys(draft).length===1&&sha(draft.base)&&media.length===1&&removeMedia.length===0,"Cần SHA gốc và một ảnh.");
     return {...draft,media};
   }
   const combined=files.some(kind=>Object.hasOwn(draft||{},kind));
@@ -53,7 +55,7 @@ async function readRequest(req,siteMode,mediaOnly){
        (combined?Object.keys(draft).length===4&&files.every(kind=>Array.isArray(draft[kind])):Object.keys(draft).length===2))
     :Object.keys(draft).length===3&&files.every(f=>Array.isArray(draft[f]))),
     "Cần đủ SHA gốc, sản phẩm và danh mục.");
-  return {...draft,media};
+  return {...draft,media,removeMedia};
 }
 
 export async function catalogRequest(req,env,access,active,claim){
@@ -83,19 +85,35 @@ export async function catalogRequest(req,env,access,active,claim){
     if(siteMode&&!equivalent(draft.site,previous.site))edits.set("data/site.json",workspaceJSON(draft.site));
     const references=new Set();
     function collect(value){
-      if(typeof value==="string")references.add(value.replace(/^\//,""));
+      if(typeof value==="string"){
+        references.add(value.replace(/^\//,""));
+        if (/^(?:\.?\/)?(?:assets|data\/assets)\//.test(value)) {
+          references.add(value.replace(/^\.?\//,"").split(/[?#]/,1)[0]);
+        }
+      }
       else if(value&&typeof value==="object")Object.values(value).forEach(collect);
     }
     if(draft.media.length)collect([draft.site,draft.products,draft.categories]);
+    if(draft.removeMedia.length)collect([draft.site||previous.site,draft.products||previous.products,draft.categories||previous.categories]);
     for(const entry of draft.media){
       const image=await workspaceImage(entry);
       check(references.has(image.path),"Ảnh mới chưa được dùng.");
       if(!current.has(image.path))edits.set(image.path,image.bytes);
     }
-    check(new Set([...current.keys(),...edits.keys()]).size<=18,"Snapshot staging tối đa 18 tệp nội dung.");
+    for(const path of draft.removeMedia) {
+      if(!current.has(path)||references.has(path)||edits.has(path)) return data({
+        message:"Ảnh cần gỡ không còn hợp lệ hoặc vẫn đang được sử dụng trong bản xuất bản."
+      },422);
+      edits.set(path,null);
+    }
+    const staged=new Map(current);
+    for(const [path,body] of edits) {
+      if(body===null) staged.delete(path);
+      else staged.set(path,body);
+    }
+    if(staged.size>18)return data({message:"Bản dựng thử giới hạn 18 tệp nội dung. Hãy gỡ ảnh không còn sử dụng trong cùng lần xuất bản."},422);
     if(!edits.size)return data({message:"Bản nháp trùng dữ liệu đang phục vụ."},422);
     if(path.endsWith("/check")){
-      const staged=new Map([...current,...edits]);
       await validateSnapshot(staged,previous);
       return data({base:head,products:(draft.products||previous.products).length,categories:(draft.categories||previous.categories).length,paths:[...edits.keys()],valid:true});
     }

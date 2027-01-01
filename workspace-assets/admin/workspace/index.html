@@ -30,6 +30,10 @@
     <a href="#san-pham">Sản phẩm</a>
     <a href="#danh-muc">Danh mục</a>
     <a href="#thuong-hieu">Thương hiệu</a>
+    <a href="#thu-vien">Thư viện ảnh</a>
+    <a href="#seo">Trung tâm SEO</a>
+    <a href="#ban-nhap">Bản nháp</a>
+    <a href="#an-toan">Bảo mật &amp; khôi phục</a>
     <a href="#giao-dien">Giao diện &amp; Nội dung</a>
   </nav>
   <a class="visit" href="https://haidn-bhld.github.io/minh-hai-admin-staging/" target="_blank" rel="noopener">Pages thử ↗</a>
@@ -43,6 +47,7 @@
 <header><h2 id="edit-title">Chỉnh sửa sản phẩm</h2><button type="button" data-close aria-label="Đóng">×</button></header>
 <div class="fields">
 <label>Tên sản phẩm<input name="name" required></label>
+<label><input type="checkbox" name="visible"> Hiện trên website</label>
 <label>Danh mục chính<select name="category" required></select></label>
 <fieldset class="wide product-category-options" aria-describedby="categories-help">
   <legend>Danh mục bổ sung</legend>
@@ -51,6 +56,7 @@
 </fieldset>
 <label>Thương hiệu<input name="brand" list="studio-brand-options" maxlength="160" required></label>
 <datalist id="studio-brand-options"></datalist>
+<label>Hồ sơ liên kết<select name="brand_id" id="studio-brand-profile"></select></label>
 <div class="wide catalog-cover">
   <input type="hidden" name="image">
   <div data-image-picker></div>
@@ -58,6 +64,8 @@
 </div>
 <label class="wide">Mô tả ngắn<textarea name="description" rows="4"></textarea></label>
 <details class="wide"><summary>Tùy chọn nâng cao</summary><label>Đường dẫn ngắn<input name="slug"></label><label>Thông tin chi tiết<textarea name="details" rows="4"></textarea></label></details>
+<details class="wide"><summary>SEO</summary><label>Tiêu đề SEO<input name="seo_title" maxlength="250"></label>
+<label>Mô tả SEO<textarea name="seo_description" maxlength="1000" rows="3"></textarea></label></details>
 </div>
 <p class="catalog-editor-error" data-editor-error role="alert" hidden></p>
 <footer><span>Bản nháp trên trình duyệt này</span><button type="button" data-close>Hủy</button><button class="primary">Lưu bản nháp</button></footer>
@@ -71,6 +79,7 @@
     </header>
     <div class="fields">
       <label>Tên danh mục<input name="name" required maxlength="120"></label>
+      <label><input type="checkbox" name="visible"> Hiện trên website</label>
       <label>Mã danh mục
         <input name="key" required maxlength="80" autocomplete="off" aria-describedby="category-key-help">
         <small id="category-key-help">Giữ mã này để liên kết sản phẩm và đường dẫn luôn ổn định.</small>
@@ -101,6 +110,8 @@
   <div data-image-picker></div>
   <label>Mô tả ảnh<input name="image_alt" placeholder="Mô tả ngắn nội dung ảnh"></label>
 </div>
+<details class="wide"><summary>SEO</summary><label>Tiêu đề SEO<input name="seo_title" maxlength="250"></label>
+<label>Mô tả SEO<textarea name="seo_description" maxlength="1000" rows="3"></textarea></label></details>
       <label>Tên hiển thị trong bộ lọc<input name="filter" maxlength="120"></label>
       <label>Đường dẫn hiện tại<input name="public_path" readonly></label>
       <label class="wide">Mô tả<textarea name="description" rows="4"></textarea></label>

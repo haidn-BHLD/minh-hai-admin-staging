@@ -1,9 +1,9 @@
 (async () => {
-  const { catalogId, catalogImageURL, productCategoryKeys, productSlug, productSlugAliases } = await import("./catalog-model.mjs");
+  const { profileLabel, catalogId, catalogImageURL, productCategoryKeys, productSlug, productSlugAliases } = await import("./catalog-model.mjs");
   const root=document.body.dataset.root||"../";
   const esc=(v="")=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
   const joinRoot=(p="")=>`${root}${String(p).replace(/^\.\//,"")}`;
-  const wanted=new URLSearchParams(location.search).get("sp")||"";
+  const wanted=document.body.dataset.productSlug||new URLSearchParams(location.search).get("sp")||"";
   let products=[],categories=[],site={};
 
   function productHref(p){return `${joinRoot("san-pham/chi-tiet.html")}?sp=${encodeURIComponent(productSlug(p))}`;}
@@ -14,16 +14,17 @@
     document.title=title;
     const desc=(p.seo?.description||p.description||p.details||`Thông tin chi tiết ${p.name} tại Minh Hải.`).slice(0,160);
     document.querySelector('meta[name="description"]')?.setAttribute("content",desc);
-    const canonical=`https://haidn-bhld.github.io/minh-hai-admin-staging/san-pham/chi-tiet.html?sp=${encodeURIComponent(productSlug(p))}`;
-    document.querySelector('link[rel="canonical"]')?.setAttribute("href",canonical);
+    const canonical=new URL(joinRoot("san-pham/"+encodeURIComponent(productSlug(p))+"/"),location.origin).href;
+    if(!document.body.dataset.productSlug) document.querySelector('link[rel="canonical"]')?.setAttribute("href",canonical);
     document.querySelector('meta[property="og:title"]')?.setAttribute("content",title);
     document.querySelector('meta[property="og:description"]')?.setAttribute("content",desc);
     document.querySelector('meta[property="og:url"]')?.setAttribute("content",canonical);
+    if(document.body.dataset.productSlug) return;
     const old=document.getElementById("product-jsonld"); if(old)old.remove();
     const categoryNames = productCategoryKeys(p).map(key => catMeta(key).name);
     const json={"@context":"https://schema.org","@type":"Product","name":p.name,"description":desc};
     if(categoryNames.length)json.category=categoryNames;
-    if(p.brand)json.brand={"@type":"Brand","name":p.brand};
+    if(p.brand)json.brand={"@type":"Brand","name":profileLabel(p,site.brands)};
     const image=catalogImageURL(p.image,"/");
     if(image)json.image=[new URL(image,"https://haidn-bhld.github.io/minh-hai-admin-staging/").href];
     const s=document.createElement("script");s.id="product-jsonld";s.type="application/ld+json";s.textContent=JSON.stringify(json);document.head.appendChild(s);

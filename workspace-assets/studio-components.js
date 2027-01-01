@@ -541,7 +541,8 @@
   }
 
   function templateBlocks(layout, key) {
-    const template = templateKey(key);
+    const custom = key.startsWith("page:") && layout.pageSettings?.[key.slice(5)]?.template;
+    const template = custom ? "template:" + custom : templateKey(key);
     return template ? (layout.pages[template] || []).map(item => resolve(item,layout.shared)) : [];
   }
 
@@ -706,7 +707,7 @@
     const layout = normalize(input);
     renderRegions(layout,site,pageKey);
     const items = home ? input?.blocks : input?.pages?.[pageKey];
-    if (!main || (!Array.isArray(items) && !input?.pages?.[templateKey(pageKey)]?.length && !pageStates.has(main))) return;
+    if (!main || (!Array.isArray(items) && !templateBlocks(layout,pageKey).length && !pageStates.has(main))) return;
     if (!pageStates.get(main)?.marker.isConnected) {
       const sources = new Map((home ? fixedTypes : []).map(type => [type, main.querySelector(definitions[type].selector)])
         .filter(([, element]) => element?.parentNode === main));

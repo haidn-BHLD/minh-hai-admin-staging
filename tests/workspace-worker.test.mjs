@@ -125,6 +125,10 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.deepEqual(mediaCheck.data.paths.sort(),["data/site.json","data/products.json","data/categories.json",pngPath].sort());
   assert.equal((await validateSiteDraft({...combined,media:[{...png,extension:"jpg"}]})).status,422);
   assert.equal((await validateSiteDraft({...combined,site:siteDraft})).status,422);
+  assert.equal((await validateSiteDraft({base:changed,site:siteDraft,removeMedia:["data/site.json"]})).status,422);
+  const roleProtected=await validateSiteDraft({base:changed,site:siteDraft,removeMedia:["assets/products/poster.jpg"]});
+  assert.equal(roleProtected.status,422);
+  assert.match(roleProtected.data.message,/vẫn đang được sử dụng/);
   const count=calls;
   assert.equal((await ui("restore",changed)).status,202);
   assert.ok(calls-count<39);

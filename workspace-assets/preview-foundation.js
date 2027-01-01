@@ -29,11 +29,21 @@
   }
 
   // Read a single version per page. Normal customer requests never read draft storage.
-  const snapshot = preview && params.get("mh-catalog-draft")==="1" ? draft() : {};
+  const pendingCatalog = preview && params.get("mh-catalog-draft")==="1" ? draft() : {};
+  const expected = fullDraft?.baseSHA || params.get("mh-base");
+  const snapshot = expected && pendingCatalog.baseSHA===expected ? pendingCatalog : {};
   let sourcePromise;
   const snapshotResponse=()=>sourcePromise||=fetch("/api/workspace/site",{cache:"no-store"});
   async function request(path, options) {
-    if (published) return fetch(path, options);
+    if (published) {
+      const target = new URL(path, document.baseURI);
+      const kind = types.find(name=>target.origin===base.origin&&target.pathname===url("data/"+name+".json").pathname);
+      const response = await fetch(path, options);
+      if (!kind || !response.ok) return response;
+      const records = await response.json();
+      const items = Array.isArray(records) ? records : records[kind];
+      return Response.json({[kind]:items.filter(item=>item.visible!==false)});
+    }
     if (preview) {
       const target = new URL(path, document.baseURI);
       if (fullDraft?.baseSHA && target.origin === base.origin && target.pathname === url("data/site.json").pathname)

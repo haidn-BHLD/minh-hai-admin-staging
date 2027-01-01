@@ -1,0 +1,81 @@
+.mh-studio-panel {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.mh-studio-panel, .mh-studio-settings, .mh-studio-field, .mh-studio-share, .mh-studio-panel label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .55rem;
+  min-width: 0;
+}
+.mh-studio-panel p { margin: 0 }
+.mh-studio-panel button { min-height: 36px; padding: .35rem .55rem; font-size: 13px }
+.mh-studio-panel button:disabled { opacity: .55; cursor: not-allowed }
+.mh-studio-panel button[aria-pressed=true] { background: var(--ink); color: var(--surface); font-weight: 650 }
+.mh-studio-panel label { gap: .25rem }
+.mh-studio-picker, .mh-studio-block-title, .mh-studio-operations {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.mh-studio-picker { align-items: end }
+.mh-studio-picker button { min-height: 44px }
+.mh-studio-picker label { flex: 1 1 8rem }
+.mh-studio-list {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: clamp(160px, 27vh, 330px);
+  overflow: auto;
+}
+.mh-studio-list > li { min-width: 0; margin-left: min(30%, calc(var(--depth) * 13px)) }
+.mh-studio-list > li.is-drop-target { outline: 2px solid var(--accent) }
+.mh-studio-list > li > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  border: 0;
+  min-width: 0;
+}
+.mh-studio-list > li > button > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.mh-studio-list > li > button > small { font-weight: 500; font-size: 11px }
+.mh-studio-list > li[draggable=true] > button { cursor: grab }
+.mh-studio-list > li[draggable=true] > button::before { content: "⠿"; font-size: 16px }
+.mh-studio-status:empty { display: none }
+.mh-region-choice::before { content:"▸"; font-size:14px }
+.mh-region-choice[aria-expanded=true]::before { content:"▾" }
+.mh-region-choice[aria-expanded=true] { font-weight:700 }
+.mh-studio-status, .mh-studio-hint { color: var(--muted); font-size: 13px; line-height: 1.45 }
+.mh-studio-error { color: #a11a19; font-size: 13px }
+[data-theme=dark] .mh-studio-error { color: #ffb4ad }
+.mh-studio-block-title > strong { flex: 1 }
+.mh-studio-share { padding: .75rem; background: var(--bg); border-radius: .5rem; border-inline-start: 3px solid var(--accent) }
+.mh-studio-field { gap: .25rem }
+.mh-studio-thumb { width: 100%; height: 128px; object-fit: contain; background: var(--bg); border-radius: .5rem }
+.mh-studio-settings fieldset { min-width: 0; margin: 0; padding: .5rem; border: 1px solid var(--line); border-radius: .5rem }
+.mh-studio-settings legend { font-weight: 650 }
+.mh-studio-settings > fieldset > .mh-studio-settings { margin-top: .6rem }
+.mh-studio-settings :where(input:not([type=checkbox]),textarea,select) { width: 100% }
+.mh-studio-presets summary { padding-block: .4rem }
+.mh-studio-presets label { margin-top: .5rem }
+@media (pointer: coarse) {
+  .mh-studio-panel button { min-height: 44px }
+}
+.mh-block-library {width:min(560px,calc(100% - 24px));overflow-wrap:anywhere}
+.mh-block-library h2 {font-size:19px}
+.mh-block-library h3 {font-size:14px;font-weight:650;color:var(--muted);margin:16px 18px 8px}
+.mh-block-choices {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));padding:0 18px 8px}
+.mh-block-choices:last-child {padding-bottom:20px}
+.mh-block-choices button {display:grid;gap:8px;place-items:center;align-content:center;min-width:0;min-height:96px;font-size:14px;font-weight:600}
+.mh-block-choices button:is(:hover,:focus-visible) {background:var(--bg)}
+.mh-block-choices svg {width:36px;height:32px;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.mh-block-choices [data-shared-ref] {border-inline-start:4px solid var(--accent)}
+.mh-studio-picker > button {width:100%}

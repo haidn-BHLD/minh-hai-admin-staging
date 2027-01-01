@@ -1,0 +1,164 @@
+/* Limit edits to explicitly configured blocks, including nested instances. */
+[data-mh-layout]:not([data-mh-layout=""]) {
+  --mhl-width: auto;
+  --mhl-height: auto;
+  --mhl-outerX: 0px;
+  --mhl-maxWidth: 100%;
+  --mhl-focalX: 50%;
+  --mhl-focalY: 50%;
+  /* Horizontal percentages are relative to the parent, including padding.
+     Budget both sides together and keep room for the actual content. */
+  --mhl-gutter: min(var(--mhl-outerX), max(0px, (100% - 5rem) / 2));
+  --mhl-available: max(0px, 100% - 2 * var(--mhl-gutter));
+  --mhl-limit: min(var(--mhl-available), var(--mhl-maxWidth));
+  --mhl-padding-limit: var(--mhl-limit);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+[data-mh-layout~="width-fixed"][data-mh-layout~="fixedWidth"] {
+  --mhl-padding-limit: min(var(--mhl-limit), var(--mhl-fixedWidth));
+}
+[data-mh-component][data-mh-layout~="outerX"] { margin-inline: var(--mhl-gutter); }
+[data-mh-component][data-mh-layout~="outerY"] { margin-block: var(--mhl-outerY); }
+:is(.mh-component, main > *)[data-mh-component][data-mh-layout~="insetX"] {
+  padding-inline: min(var(--mhl-insetX), max(0px, (var(--mhl-padding-limit) - 5rem) / 2));
+}
+[data-mh-layout~="insetY"] { padding-block: var(--mhl-insetY); }
+:is([data-mh-layout~="widthMode"], [data-mh-layout~="outerX"], [data-mh-layout~="minWidth"], [data-mh-layout~="maxWidth"]) {
+  max-width: var(--mhl-limit);
+}
+[data-mh-layout~="minWidth"] { min-width: min(var(--mhl-limit), var(--mhl-minWidth)); }
+.mh-component[data-mh-layout~="widthMode"], main > [data-mh-component][data-mh-layout~="widthMode"] {
+  width: var(--mhl-width, auto);
+}
+[data-mh-layout~="heightMode"] { height: var(--mhl-height, auto); }
+[data-mh-layout~="minHeight"] { min-height: var(--mhl-minHeight); }
+[data-mh-layout~="maxHeight"] { max-height: var(--mhl-maxHeight); }
+:is([data-mh-layout~="height-fixed"], [data-mh-layout~="maxHeight"]) {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mh-component[data-mh-layout~="height-fill"] { align-self: stretch; }
+.mh-component[data-mh-layout~="height-fill"] > :is(section, div),
+.mh-component[data-mh-layout~="height-fixed"] > :is(section, div) { height: 100%; }
+.mh-component:is([data-mh-layout~="height-fill"], [data-mh-layout~="height-fixed"], [data-mh-layout~="minHeight"]) > :is(section,div):has(> .mh-component-row) {
+  display: flex;
+  flex-direction: column;
+  min-height: inherit;
+}
+.mh-component[data-mh-layout] > :is(section,div) > .mh-component-row { flex: 1 0 auto; }
+.mh-component[data-mh-layout~="items"] > :is(section,div) > .mh-component-row {
+  align-items: var(--mhl-items);
+  align-content: var(--mhl-items);
+}
+.mh-component[data-mh-layout~="justify"] > :is(section,div) > .mh-component-row {
+  justify-items: var(--mhl-justify);
+  justify-content: var(--mhl-justify);
+}
+.mh-component[data-mh-layout~="gapSize"] { --mh-block-gap: var(--mhl-gapSize); }
+.mh-component[data-mh-layout~="gapSize"] > :is(section,div) > .mh-component-row {
+  column-gap: min(var(--mh-block-gap), 15%);
+}
+.mh-component[data-mh-layout~="auto"] > :is(section,div) > .mh-component-row {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr));
+}
+.mh-component[data-mh-layout~="stack"] > :is(section,div) > .mh-component-row {
+  grid-template-columns: minmax(0,1fr);
+}
+.mh-component[data-mh-layout~="wrap"] > :is(section,div) > .mh-component-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.mh-component[data-mh-layout~="wrap"] > :is(section,div) > .mh-component-row > .mh-component:not([data-mh-layout~="widthMode"]) {
+  width: fit-content;
+}
+.mh-component[data-mh-layout~="wrap"] > :is(section,div) > .mh-component-row > [data-mh-layout~="width-fill"] {
+  flex: 1 1 14rem;
+}
+.mh-component[data-mh-layout~="justify"] > :is(section,div) > .mh-component-row > .mh-component:not([data-mh-layout~="outerX"]) {
+  margin-inline: 0;
+}
+.mh-component[data-mh-layout~="wrap"][data-mh-layout~="justify-stretch"] > :is(section,div) > .mh-component-row > .mh-component:not([data-mh-layout~="width-fixed"]) {
+  flex-grow: 1;
+}
+
+/* A placement owns its crop window. Captions stay outside the crop. */
+.mh-photo-window { display: block; overflow: hidden; border-radius: var(--mh-block-radius); }
+.mh-component[data-mh-layout~="photoFit"] > figure > .mh-photo-window img {
+  object-fit: var(--mhl-photoFit);
+}
+.mh-component[data-mh-layout] > figure > .mh-photo-window img {
+  object-position: var(--mhl-focalX) var(--mhl-focalY);
+  transform-origin: var(--mhl-focalX) var(--mhl-focalY);
+}
+.mh-component[data-mh-layout~="photoZoom"] > figure > .mh-photo-window img {
+  transform: scale(var(--mhl-photoZoom));
+}
+.mh-component[data-mh-layout~="height-fixed"] > figure:has(> .mh-photo-window) {
+  display: grid;
+  height: 100%;
+  grid-template-rows: minmax(0,1fr) auto;
+}
+.mh-component[data-mh-layout~="height-fixed"] > figure > .mh-photo-window img {
+  height: 100%;
+  max-height: none;
+}
+
+/* Inspector: compact groups and separate inline reset for each property. */
+.mh-size-tools { min-width: 0; display: grid; gap: .5rem; }
+.mh-size-tools details {
+  min-width: 0;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: var(--surface);
+}
+.mh-size-tools summary {
+  cursor: pointer;
+  font-size: .875rem;
+  font-weight: 700;
+  padding-block: .45rem;
+  overflow-wrap: anywhere;
+}
+.mh-size-tools summary:focus-visible { outline: 2px solid currentColor; }
+.mh-size-line {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  gap: .3rem;
+  margin-top: .55rem;
+  font-size: .85rem;
+}
+.mh-size-line[hidden], .mh-size-line[hidden] + small, .mh-size-tools small:empty, .mh-size-warning:empty { display: none; }
+.mh-size-line button { width: 2.3rem; font-size: 1.15rem; padding: 0; }
+.mh-size-tools button:disabled { opacity: .48; cursor: default; }
+.mh-size-tools input[type=range] { accent-color: var(--ink); padding: 0; }
+.mh-size-tools details > button { margin-top: .65rem; width: 100%; font-size: .85rem; }
+.mh-size-warning {
+  font-size: .85rem;
+  border-inline-start: 3px solid #bc791b;
+  padding: .6rem;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.mh-size-line input[aria-invalid=true] { outline: 2px solid #c15434; }
+
+/* Presentation overrides apply only to the block's own text, never child cards. */
+.mh-component[data-mh-layout~="surface"] {background-color:var(--mhl-surface)}
+.mh-component[data-mh-layout~="surface"] > a.btn {background-color:var(--mhl-surface)}
+.mh-component[data-mh-layout~="ink"] > :is(h2,h3,h4,h5,h6,p,a.btn),
+.mh-component[data-mh-layout~="ink"] > section > :is(h2,h3,h4,h5,h6,p) {color:var(--mhl-ink)}
+.mh-component[data-mh-layout~="fontSize"] > :is(h2,h3,h4,h5,h6,p,a.btn),
+.mh-component[data-mh-layout~="fontSize"] > section > :is(h2,h3,h4,h5,h6,p) {font-size:var(--mhl-fontSize);line-height:1.3}
+.mh-component[data-mh-layout~="family"] > :is(h2,h3,h4,h5,h6,p,a.btn),
+.mh-component[data-mh-layout~="family"] > section > :is(h2,h3,h4,h5,h6,p) {font-family:var(--mhl-family)}
+.mh-component[data-mh-layout~="weight"] > :is(h2,h3,h4,h5,h6,p,a.btn),
+.mh-component[data-mh-layout~="weight"] > section > :is(h2,h3,h4,h5,h6,p) {font-weight:var(--mhl-weight)}
+.mh-component > a.btn {overflow-wrap:anywhere;max-width:100%;white-space:normal}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes mh-lift { from {translate:0 12px} }
+  @keyframes mh-open { from {clip-path:inset(0 15% 0 15%)} to {clip-path:inset(0)} }
+  [data-mh-layout~="effect-rise"] {animation:mh-lift .42s ease-out}
+  [data-mh-layout~="effect-reveal"] {animation:mh-open .55s cubic-bezier(.22,1,.36,1)}
+}

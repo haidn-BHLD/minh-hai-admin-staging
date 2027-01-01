@@ -105,12 +105,19 @@ export async function handle(req,env) {
   const path=u.pathname;
   const publishRoute=publishingEnabled && ((path==='/admin/publish' && req.method==='GET') ||
     (path==='/api/publish' && req.method==='POST'));
-  const catalogRoute=publishingEnabled && workspaceMode && ((path==="/api/workspace/catalog"&&req.method==="GET")||
-    (["/api/workspace/catalog/check","/api/workspace/catalog/publish"].includes(path)&&req.method==="POST"));
-  const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&[
-    "/admin/workspace/","/admin/workspace/workspace.css","/admin/workspace/workspace.js",
-    "/admin/workspace/media-picker.css","/admin/workspace/media-picker.js","/catalog-model.mjs","/foundation.js"
-  ].includes(path);
+  const catalogRoute=publishingEnabled && workspaceMode && (
+    (["/api/workspace/catalog","/api/workspace/site"].includes(path)&&req.method==="GET")||
+    (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish"]
+      .includes(path)&&req.method==="POST"));
+  const editorFile=/^\/admin\/workspace\/(?:workspace|media-picker|site-editor|component-panel)\.(?:css|js)$/.test(path);
+  const rendererFile=/^\/(?:foundation|preview-foundation|preview-site|studio-layout|studio-components|design-system|home-showcase|theme|styles)\.(?:js|css)$/.test(path);
+  const previewPage=path==="/preview-design/";
+  const workspacePage=path==="/admin/workspace/";
+  const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&(
+    editorFile||rendererFile||previewPage||workspacePage||path==="/catalog-model.mjs"||
+    ["/assets/fonts/be-regular.ttf","/assets/fonts/be-bold.ttf","/assets/fonts/OFL.txt"].includes(path));
+  if(workspaceMode&&req.method==="GET"&&/^\/assets\/products\/(?:sample\.png|poster\.jpg)$/.test(path))
+    return Response.redirect("https://haidn-bhld.github.io/minh-hai-admin-staging"+path,302);
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
@@ -182,7 +189,7 @@ export async function handle(req,env) {
     return cookie(cookie(done,sid,'',0),flow,'',0);
   }
   // Static source is public and contains no data. Protect the Workspace HTML and all data APIs.
-  if(workspaceAsset&&path!=="/admin/workspace/")return assetResponse(req,env);
+  if(workspaceAsset&&!workspacePage&&!previewPage)return assetResponse(req,env);
   if(publishRoute || catalogRoute || workspaceAsset || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
     const session=id && await at('MH_SESSION_READ',async()=> (await ref('session',id)).current());
     if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
@@ -223,7 +230,11 @@ async function assetResponse(req,env){
   const page=await env.ASSETS.fetch(req);
   const headers=new Headers(page.headers);
   for(const [key,value] of Object.entries(secure))headers.set(key,value);
-  headers.set("Content-Security-Policy",secure["Content-Security-Policy"]+"; script-src 'self'; img-src https://haidn-bhld.github.io; connect-src 'self'");
+  const preview=new URL(req.url).pathname==="/preview-design/";
+  const policy=secure["Content-Security-Policy"].replace("frame-ancestors 'none'",preview?"frame-ancestors 'self'":"frame-ancestors 'none'");
+  if(preview)headers.set("X-Frame-Options","SAMEORIGIN");
+  headers.set("Content-Security-Policy",policy+"; script-src 'self'; img-src 'self' data: https://haidn-bhld.github.io; connect-src 'self'; font-src 'self'; frame-src 'self' https://www.google.com; media-src 'self' https:");
+
   return new Response(page.body,{status:page.status,headers});
 }
 

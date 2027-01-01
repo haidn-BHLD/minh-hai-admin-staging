@@ -104,6 +104,19 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.equal((await post({base:trusted,products,categories})).status,409);
   assert.equal((await post({base:changed,products,categories})).data.valid,true);
   assert.equal((await post({base:changed,products,categories:[]})).status,422);
+  const validateSiteDraft=async draft=>{
+    const body=JSON.stringify(draft);
+    return catalogRequest(new Request("https://staging.invalid/api/workspace/site/check",{method:"POST",
+      headers:{"Content-Type":"application/json","Content-Length":String(Buffer.byteLength(body))},body}),
+      {WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
+  };
+  const siteDraft={...catalog.data.site,hero:{title:"Nháp giao diện thử"}};
+  assert.deepEqual((await validateSiteDraft({base:changed,site:siteDraft})).data.paths,["data/site.json"]);
+  const combo=await validateSiteDraft({base:changed,site:siteDraft,products,categories});
+  assert.equal(combo.data.valid,true);
+  assert.ok(combo.data.paths.includes("data/site.json"));
+  assert.equal((await validateSiteDraft({base:trusted,site:siteDraft})).status,409);
+  assert.equal((await validateSiteDraft({base:changed,site:siteDraft,products})).status,422);
   const count=calls;
   assert.equal((await ui("restore",changed)).status,202);
   assert.ok(calls-count<39);
@@ -118,7 +131,7 @@ test("staging catalog and Workspace HTML reject anonymous and cross-origin reque
   const origin="https://minh-hai-admin-staging.haidn-8f7.workers.dev";
   const env={AUTH_ORIGIN:origin,GITHUB_APP_ID:"6484450",GITHUB_CLIENT_ID:"Iv23licg0xF1JRpXT4Hz",
     GITHUB_CLIENT_SECRET:"fake-local-secret",SESSIONS:{},PUBLISH_MODE:"workspace-v1",WORKSPACE_GATE_SHA:"a".repeat(40)};
-  for(const path of ["/api/workspace/catalog","/admin/workspace/"])
+  for(const path of ["/api/workspace/catalog","/admin/workspace/","/api/workspace/site","/preview-design/"])
     assert.equal((await safeHandle(new Request(origin+path),env)).status,401);
   const endpoint=origin+"/api/workspace/catalog/publish";
   for(const [requestOrigin,expected] of [[origin,401],["https://invalid.example",403]]){

@@ -18,6 +18,7 @@ const sections = {
   "tong-quan": "Tổng quan",
   "san-pham": "Sản phẩm",
   "danh-muc": "Danh mục",
+  "giao-dien": "Giao diện & Nội dung",
 };
 let products, categories, catalogBase, storedDraftRaw, draft, sourceChanged;
 let editing, copyTemplate, initialForm, toastTimer, undoFocus;
@@ -639,13 +640,16 @@ function render() {
   const requested = location.hash === "#noi-dung" ? "giao-dien" : location.hash.slice(1);
   const current = Object.hasOwn(sections, requested) ? requested : "tong-quan";
   if (!products) return;
+  window.MinhHaiSiteEditor.unmount();
   document.querySelector("#breadcrumb").textContent = sections[current];
   document.querySelectorAll("nav a").forEach(link => {
     if (link.hash === `#${current}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   main.replaceChildren();
-  ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList })[current]();
+  main.classList.toggle("is-site-editor",current==="giao-dien");
+  if(current==="giao-dien")window.MinhHaiSiteEditor.mount(main,notify);
+  else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList })[current]();
 }
 
 function openEditor(index, template = null) {
@@ -700,6 +704,7 @@ document.querySelectorAll("[data-close]").forEach(control => control.addEventLis
 dialog.addEventListener("cancel", event => { event.preventDefault(); closeEditor(); });
 dialog.addEventListener("close", () => undoFocus?.focus());
 window.addEventListener("beforeunload", event => {
+  if(window.MinhHaiSiteEditor.hasUnsavedChanges()){event.preventDefault();return;}
   const dirtyProduct = dialog.open && initialForm !== formSnapshot(form);
   const dirtyCategory = categoryDialog.open && initialCategoryForm !== formSnapshot(categoryForm);
   if (dirtyProduct || dirtyCategory) event.preventDefault();

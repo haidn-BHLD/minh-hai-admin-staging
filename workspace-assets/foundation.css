@@ -1,0 +1,10 @@
+.mh-exit-preview {position:fixed;z-index:9999;bottom:12px;left:12px;border-radius:8px;background:#294668;color:white;padding:10px 14px;font:600 14px/1.4 system-ui}
+.mh-consultation {border-radius:16px;overflow-wrap:anywhere}
+.mh-consultation h2,.mh-consultation p {font-family:inherit;color:inherit;line-height:1.4;margin:0}
+.mh-consultation p {margin-block:10px 20px}
+.mh-consultation a {max-width:100%;white-space:normal}
+.mh-consultation-empty {display:grid;justify-items:center;align-content:center;min-height:clamp(260px,42vh,490px)}
+.mh-consultation[hidden],#category-product-pagination[hidden],#category-product-grid[hidden] {display:none}
+.mh-page-title {padding-block:clamp(24px,6vw,80px);overflow-wrap:anywhere}
+body[data-page-key^="page:"] main {min-height:55vh}
+.mh-exit-preview {max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

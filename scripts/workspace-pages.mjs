@@ -1,39 +1,67 @@
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {mkdirSync,writeFileSync} from "node:fs";
-import {verifyRevision,readWorkspace} from "./workspace-gate.mjs";
+import {dirname} from "node:path";
+import {verifyRevision} from "./workspace-gate.mjs";
+
 const read=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const sha=/^[0-9a-f]{40}$/;
-const env=process.env;
-const trusted=env.GITHUB_SHA;
-if(env.GITHUB_REPOSITORY!=="haidn-BHLD/minh-hai-admin-staging" ||
-   env.GITHUB_REF!=="refs/heads/staging" || !sha.test(trusted||"") ||
-   read("rev-parse","origin/staging").toString().trim()!==trusted)throw Error("Untrusted checkout.");
-const publishing=env.GITHUB_EVENT_NAME==="repository_dispatch";
-const revision=publishing?env.CANDIDATE:trusted;
-if(!sha.test(revision||"") || (publishing
-  ?read("rev-parse","origin/content-workspace").toString().trim()!==revision
-  :env.GITHUB_EVENT_NAME!=="push"))throw Error("Invalid candidate.");
-const data=publishing?await verifyRevision(trusted,env.BASE,revision):await readWorkspace(trusted);
-const escape=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const html='<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">'+
- '<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; img-src &apos;self&apos;; base-uri &apos;none&apos;; form-action &apos;none&apos;">'+
- '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace staging</title>'+
- '<main><p>DỮ LIỆU TỔNG HỢP · STAGING</p><h1>'+escape(data.site.hero.title)+'</h1>'+
- '<p>'+escape(data.site.hero.description||"")+'</p><ul>'+
- data.products.map(p=>'<li>'+escape(p.name)+' · '+escape(p.description||"")+
- (p.image?'<br><img alt="" width="96" src="'+escape(p.image.replace(/^\//,""))+'">':'')+'</li>').join("")+
- '</ul><p>Phiên bản <code>'+revision+'</code></p></main></html>';
+const {GITHUB_SHA:trusted,GITHUB_REF:ref,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:event,BASE:base,CANDIDATE:revision}=process.env;
+const contentBaseline="8bc64d139b2e087bc91c061709b7e5b5e86e3fd3";
+const renderer="caa3fef653073e62c49f549988259ef9b0c0105d";
+const prefix="/minh-hai-admin-staging/";
+const head=name=>read("rev-parse","origin/"+name).toString().trim();
+if(repo!=="haidn-BHLD/minh-hai-admin-staging"||ref!=="refs/heads/staging"||event!=="repository_dispatch"||
+  ![trusted,base,revision].every(value=>sha.test(value||""))||head("staging")!==trusted||head("content-workspace")!==revision)
+  throw new Error("Untrusted checkout or candidate.");
+
+const data=await verifyRevision(contentBaseline,base,revision);
 const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
-const published={};
-mkdirSync("_site",{recursive:false});
-for(const [path,bytes] of data.files){
- if(path.startsWith("data/")&&path.endsWith(".json"))continue;
- const target="_site/"+path;
- mkdirSync(target.slice(0,target.lastIndexOf("/")),{recursive:true});
- writeFileSync(target,bytes,{flag:"wx"});
- published[path]=digest(bytes);
+const hashes={};
+function write(path,bytes){
+  const target="_site/"+path;
+  mkdirSync(dirname(target),{recursive:true});
+  writeFileSync(target,bytes,{flag:"wx"});
+  hashes[path]=digest(bytes);
 }
-writeFileSync("_site/index.html",html,{flag:"wx"});
+function source(path){
+  return read("show",renderer+":workspace-assets/"+path);
+}
+const media={};
+mkdirSync("_site");
+for(const [path,bytes] of data.files){
+  write(path,bytes);
+  if(!path.endsWith(".json"))media[path]=hashes[path];
+}
+for(const path of [
+  "assets/fonts/OFL.txt","assets/fonts/be-bold.ttf","assets/fonts/be-regular.ttf",
+  "styles.css","foundation.css","design-system.css","home-showcase.css","studio-layout.css","studio-components.css",
+  "catalog-model.mjs","preview-foundation.js","preview-site.js","preview-script.js","preview-category-page.js",
+  "preview-product-detail.js","preview-brands.js","theme.js","studio-layout.js","studio-components.js",
+  "home-showcase.js","design-system.js"
+])write(path,source(path));
+
+const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' https:; frame-src https://www.google.com https://maps.google.com; base-uri 'none'; form-action 'none'; object-src 'none'";
+function template(section, output, category){
+  const html=source("preview-design/"+(section?section+"/":"")+"index.html").toString()
+    .replace('<script src="/media-draft.js" defer></script>',"")
+    .replaceAll(/(src|href)="\/(?!\/)/g,'$1="'+prefix)
+    .replace('data-root="/"','data-published data-root="'+prefix+'"'+(category?' data-category="'+category+'"':""))
+    .replace("<meta charset=\"utf-8\">",'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><meta name="studio-revision" content="'+revision+'">');
+  if(!html.includes("data-published"))throw new Error("Invalid renderer shell.");
+  write(output,html);
+}
+template("","index.html");
+template("catalog","san-pham/index.html");
+template("category","danh-muc/index.html");
+template("product","san-pham/chi-tiet.html");
+template("brands","thuong-hieu/index.html");
+for(const category of data.categories){
+  if(!category.path)continue;
+  const path=category.path.replace(/^\//,"").replace(/\/$/,"");
+  if(!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/.test(path)||! /^[a-z0-9_-]+$/.test(category.key))
+    throw new Error("Invalid category route.");
+  template("category",path+"/index.html",category.key);
+}
 writeFileSync("_site/version.json",JSON.stringify({environment:"staging",mode:"workspace-v1",sha:revision,
- trusted_sha:trusted,html_sha256:digest(html),media:published}),{flag:"wx"});
+  trusted_sha:trusted,renderer_sha:renderer,html_sha256:hashes["index.html"],media,files:hashes}),{flag:"wx"});

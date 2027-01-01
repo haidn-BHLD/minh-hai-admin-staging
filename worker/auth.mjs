@@ -157,14 +157,14 @@ export async function handle(req,env) {
       if(!await at('MH_AUTHZ',()=>authorized(access_token,env.GITHUB_APP_ID))) return reject('MH_ACCESS');
     } catch(e) {await revoke(env,access_token);throw e}
     const prev=read(req,sid);
-    if(prev) await at('MH_SESSION_ROTATE',async()=> (await ref('session',prev)).close());
+    if(prev) await at('MH_SESSION_ROTATE',async()=> (await ref('session',prev)).close('rotation'));
     const id=random(),duration=Math.min(ttl,expires_in-30);
     await at('MH_SESSION_SAVE',async()=> (await ref('session',id)).save({access:access_token,until:Date.now()+duration*1000}));
     return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),flow,'',0),sid,id,duration);
   }
   const id=read(req,sid);
   if(req.method==='POST' && path==='/auth/logout') {
-    const result=id && await (await ref('session',id)).close();
+    const result=id && await (await ref('session',id)).close('logout');
     const pending=read(req,flow);
     if(pending) await (await ref('flow',pending)).take();
     const done=['pending','unconfirmed'].includes(result)
@@ -180,7 +180,7 @@ export async function handle(req,env) {
     try {allowed=await authorized(session.access,env.GITHUB_APP_ID)}
     catch(e){if(!(e instanceof AuthFailure && e.message==='MH_AUTH_REVOKED'))throw e}
     if(!allowed) {
-      await store.close();
+      await store.close('access');
       return cookie(reply(403,'Đã thu hồi quyền.'),sid,'',0);
     }
     const active=async()=>Date.now()<session.until && (await store.current())?.access===session.access;
@@ -191,7 +191,9 @@ export async function handle(req,env) {
       return screen(true,result.html,result.status);
     }
     if(path==='/admin/') return screen(true);
-    return Response.json({environment:'staging',appID:Number(env.GITHUB_APP_ID),repository,
+    let recentClosures=null;
+    try {recentClosures=await env.SESSIONS.getByName('audit:closures').receipts()} catch {console.warn('MH_READ_RECEIPTS')}
+    return Response.json({environment:'staging',recentClosures,appID:Number(env.GITHUB_APP_ID),repository,
       repositoryID:repoID,repositoryCount:1,access:'selected',userID,permissions:{contents:'write',actions:'read',metadata:'read'},
       checkedAt:new Date().toISOString(),expiresAt:new Date(session.until).toISOString(),publishing:configured&&publishingEnabled},{headers:secure});
   }

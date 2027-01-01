@@ -16,10 +16,13 @@ def text(value):
     require(not re.search(r'(?:https?:|javascript:|data:|github_pat_|gh[pousr]_|private key|bearer |password|token[=:]|secret[=:])',value,re.I))
     return html.escape(value)
 
-def build():
+def build(content_sha=None,picture=False):
     sha=os.environ['GITHUB_SHA']
     require(re.fullmatch('[0-9a-f]{40}',sha) and os.environ.get('GITHUB_REPOSITORY')=='haidn-BHLD/minh-hai-admin-staging')
     require(subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha)
+    trusted=sha
+    sha=content_sha or trusted
+    require(re.fullmatch('[0-9a-f]{40}',sha))
     def load(key):
         f=Path('data',key+'.json')
         require(f.is_file() and not f.is_symlink() and f.stat().st_size<16384)
@@ -45,13 +48,13 @@ def build():
         require(type(ids)==list and 0<len(ids)==len(set(ids)) and set(ids)<=categories.keys())
         cards.append('<li>'+text(product['name'])+' · '+', '.join(text(categories[k]['name']) for k in ids)+'</li>')
     result=('<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">'
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">'
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\'; base-uri \'none\'; form-action \'none\'">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Studio · Staging</title>'
         '<main><strong>MÔI TRƯỜNG THỬ NGHIỆM</strong><h1>'+text(site['title'])+'</h1><p>'+text(site['description'])+'</p><ul>'+
-        ''.join(cards)+'</ul><p>Phiên bản <code>'+sha+'</code></p></main></html>')
+        ''.join(cards)+'</ul>'+('<img src="sample.png" width="96" height="64" alt="Ảnh mẫu thử nghiệm">' if picture else '')+'<p>Phiên bản <code>'+sha+'</code></p></main></html>')
     out=Path('_site')
     out.mkdir()
     (out/'index.html').write_text(result,encoding='utf8')
-    (out/'version.json').write_text(json.dumps(dict(environment='staging',sha=sha,html_sha256=hashlib.sha256(result.encode()).hexdigest())))
+    (out/'version.json').write_text(json.dumps(dict(environment='staging',sha=sha,trusted_sha=trusted,image=picture,html_sha256=hashlib.sha256(result.encode()).hexdigest())))
 if __name__=='__main__':
     build()

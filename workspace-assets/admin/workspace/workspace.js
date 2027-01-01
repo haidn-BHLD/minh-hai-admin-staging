@@ -18,6 +18,7 @@ const sections = {
   "tong-quan": "Tổng quan",
   "san-pham": "Sản phẩm",
   "danh-muc": "Danh mục",
+  "thuong-hieu": "Thương hiệu",
   "giao-dien": "Giao diện & Nội dung",
 };
 let products, categories, catalogBase, storedDraftRaw, draft, sourceChanged;
@@ -637,6 +638,82 @@ categoryForm.addEventListener("submit", event => {
   notify("Đã lưu danh mục vào bản nháp.");
 });
 
+function brandGroups() {
+  const groups = new Map();
+  for (const product of products) {
+    if (product.brand) groups.set(product.brand, (groups.get(product.brand) || 0) + 1);
+  }
+  return [...groups].sort(([left], [right]) => left.localeCompare(right, "vi"));
+}
+
+function openBrandEditor(name, count) {
+  const panel = node("dialog");
+  panel.setAttribute("aria-label", "Đổi tên thương hiệu");
+  const editor = node("form");
+  const label = node("label", "Tên thương hiệu");
+  const input = node("input");
+  input.required = true;
+  input.maxLength = 160;
+  input.value = name;
+  label.append(input);
+  const feedback = node("p");
+  feedback.setAttribute("role", "status");
+  const actions = node("div", "", "catalog-actions");
+  const save = node("button", "Lưu vào bản nháp", "primary");
+  save.type = "submit";
+  actions.append(button("Hủy", () => panel.close()), save);
+  editor.append(node("h2", "Đổi tên thương hiệu"), node("p", count + " sản phẩm sẽ dùng tên mới."), label, feedback, actions);
+  panel.append(editor);
+  editor.addEventListener("submit", event => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!value || /[<>]/.test(value)) { feedback.textContent = "Nhập tên thương hiệu hợp lệ."; return; }
+    if (value === name) { panel.close(); return; }
+    if (products.some(product => product.brand !== name && textKey(product.brand?.trim()) === textKey(value))) {
+      feedback.textContent = "Tên này đã được sử dụng. Chọn tên khác để giữ các nhóm riêng biệt.";
+      return;
+    }
+    const next = products.map(product => product.brand === name ? { ...product, brand: value } : product);
+    const error = saveCatalog({ products: next, categories });
+    if (error) { feedback.textContent = error; return; }
+    panel.close();
+    render();
+    notify("Đã lưu tên mới cho " + count + " sản phẩm vào bản nháp.");
+  });
+  panel.addEventListener("close", () => panel.remove(), { once: true });
+  document.body.append(panel);
+  panel.showModal();
+  input.select();
+}
+
+function brandList() {
+  const panel = node("section", "", "panel");
+  panel.append(node("h2", "Thương hiệu trong catalog"), publishControls());
+  const filter = node("input");
+  filter.type = "search";
+  filter.placeholder = "Tìm thương hiệu";
+  filter.setAttribute("aria-label", "Tìm thương hiệu");
+  const list = node("ul", "", "catalog-actions");
+  function refresh() {
+    list.replaceChildren();
+    for (const [name, count] of brandGroups()) {
+      if (!textKey(name).includes(textKey(filter.value.trim()))) continue;
+      const item = node("li");
+      const edit = button("Đổi tên", () => openBrandEditor(name, count));
+      edit.disabled = sourceChanged || busy;
+      edit.setAttribute("aria-label", "Đổi tên " + name);
+      item.append(node("strong", name), node("p", count + " sản phẩm"), edit);
+      list.append(item);
+    }
+    if (!list.childElementCount) list.append(node("li", "Không tìm thấy thương hiệu."));
+  }
+  filter.addEventListener("input", refresh);
+  panel.append(filter, list);
+  main.append(panel);
+  localNotice();
+  refresh();
+}
+
 function render() {
   const requested = location.hash === "#noi-dung" ? "giao-dien" : location.hash.slice(1);
   const current = Object.hasOwn(sections, requested) ? requested : "tong-quan";
@@ -650,7 +727,7 @@ function render() {
   main.replaceChildren();
   main.classList.toggle("is-site-editor",current==="giao-dien");
   if(current==="giao-dien")window.MinhHaiSiteEditor.mount(main,notify);
-  else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList })[current]();
+  else ({ "tong-quan": dashboard, "san-pham": catalog, "danh-muc": categoryList, "thuong-hieu": brandList })[current]();
 }
 
 function openEditor(index, template = null) {
@@ -668,6 +745,7 @@ function openEditor(index, template = null) {
   for (const key of ["name", "category", "brand", "image", "image_alt", "description", "slug", "details"]) {
     form.elements[key].value = product[key] ?? "";
   }
+  document.querySelector("#studio-brand-options").replaceChildren(...brandGroups().map(([name]) => new Option(name)));
   imagePicker(form);
   const options = new Map(categories.map(category => [category.key, category.name]));
   const selected = productCategoryKeys(product).filter(key => key !== product.category);

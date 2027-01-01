@@ -29,6 +29,7 @@
     <a href="#tong-quan">Tổng quan</a>
     <a href="#san-pham">Sản phẩm</a>
     <a href="#danh-muc">Danh mục</a>
+    <a href="#thuong-hieu">Thương hiệu</a>
     <a href="#giao-dien">Giao diện &amp; Nội dung</a>
   </nav>
   <a class="visit" href="https://haidn-bhld.github.io/minh-hai-admin-staging/" target="_blank" rel="noopener">Pages thử ↗</a>
@@ -48,7 +49,8 @@
   <p id="categories-help">Chọn các danh mục khác mà sản phẩm cũng cần xuất hiện.</p>
   <div id="additional-categories"></div>
 </fieldset>
-<label>Thương hiệu<input name="brand" required></label>
+<label>Thương hiệu<input name="brand" list="studio-brand-options" maxlength="160" required></label>
+<datalist id="studio-brand-options"></datalist>
 <div class="wide catalog-cover">
   <input type="hidden" name="image">
   <div data-image-picker></div>

@@ -2,14 +2,14 @@ import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {mkdirSync,writeFileSync} from "node:fs";
 import {dirname} from "node:path";
-import {productSlug} from "../lib/catalog-model.mjs";
+import {productSlug, productSlugAliases} from "../lib/catalog-model.mjs";
 import {verifyRevision} from "./workspace-gate.mjs";
 
 const read=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const sha=/^[0-9a-f]{40}$/;
 const {GITHUB_SHA:trusted,GITHUB_REF:ref,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:event,BASE:base,CANDIDATE:revision}=process.env;
 const contentBaseline="8bc64d139b2e087bc91c061709b7e5b5e86e3fd3";
-const renderer="a793ce9dc98ddbbd93985e14639961099d6738bf";
+const renderer="5c9f86fee411d39fe2065e0931cc82067c6b9139";
 const prefix="/minh-hai-admin-staging/";
 const head=name=>read("rev-parse","origin/"+name).toString().trim();
 if(repo!=="haidn-BHLD/minh-hai-admin-staging"||ref!=="refs/heads/staging"||event!=="repository_dispatch"||
@@ -102,10 +102,17 @@ for(const item of data.products) {
   if(item.visible===false)continue;
   const slug=productSlug(item);
   const output="san-pham/"+slug+"/index.html";
-  template("product",output,{product:slug,seo:item.seo,name:item.name,description:item.description,image:item.image,
-    structured:{"@type":"Product",name:item.name,url:absolute(output.replace(/index\.html$/,"")),
+  const canonical=absolute(output.replace(/index\.html$/,""));
+  const options={product:slug,seo:item.seo,name:item.name,description:item.description,image:item.image,
+    structured:{"@type":"Product",name:item.name,url:canonical,
       ...(item.brand&&{brand:{"@type":"Brand",name:item.brand}}),
-      ...(item.image&&{image:absolute(item.image)})}});
+      ...(item.image&&{image:absolute(item.image)})}};
+  template("product",output,options);
+  for (const alias of productSlugAliases(item)) {
+    template("product","san-pham/"+alias+"/index.html",{
+      ...options,seo:{...options.seo,canonical},include:false
+    });
+  }
 }
 for(const [id,name] of Object.entries(data.site.layout?.pageNames||{})){
   const settings=data.site.layout?.pageSettings?.[id];

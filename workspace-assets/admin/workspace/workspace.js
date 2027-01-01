@@ -242,7 +242,7 @@ function publishControls() {
     action.disabled=true;
     try{
       const captured=storedDraftRaw, sha=baseSHA;
-      const payload=JSON.stringify({base:sha,products,categories});
+      const payload=JSON.stringify(window.MHMediaDraft.forPayload({base:sha,products,categories}));
       const post=async suffix=>{
         const response=await fetch("/api/workspace/catalog/"+suffix,{method:"POST",
           headers:{"Content-Type":"application/json"},body:payload,redirect:"error"});

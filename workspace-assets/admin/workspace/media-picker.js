@@ -17,6 +17,8 @@
 
   function imageURL(path) {
     if (typeof path !== "string" || !path || /[\\\u0000-\u001f]/.test(path)) return;
+    const pending = window.MHMediaDraft.imageURL(path);
+    if (pending) return pending;
     try {
       const url = new URL(path.replace(/^\//,""), root);
       if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname) ||
@@ -47,7 +49,13 @@
     grid.className = "mh-media-grid";
     const panel = node("div");
     panel.className = "mh-media-content";
-    panel.append(filter, status, grid);
+    const upload = node("input");
+    upload.type = "file";
+    upload.accept = "image/png,image/jpeg,image/webp";
+    upload.setAttribute("aria-label", "Thêm ảnh nháp");
+    const uploadLabel = node("label", "Thêm ảnh nháp ");
+    uploadLabel.append(upload);
+    panel.append(filter, uploadLabel, status, grid);
     const footer = node("footer");
     const selection = node("span");
     const entries = new Map();
@@ -126,6 +134,29 @@
     }
     filter.addEventListener("input", refresh);
     for (const path of window.MHWorkspaceSnapshot?.media||[]) register(path,path.split("/").at(-1));
+    const base = window.MHWorkspaceSnapshot?.base;
+    for (const image of window.MHMediaDraft.list(base)) register(image.path, "Ảnh nháp");
+    upload.disabled = !base;
+    upload.addEventListener("change", async () => {
+      const file = upload.files[0];
+      if (!file) return;
+      upload.disabled = true;
+      notice = "Đang kiểm tra ảnh…";
+      refresh();
+      try {
+        const path = await window.MHMediaDraft.upload(file, base);
+        register(path, file.name);
+        selected = imageURL(path);
+        filter.value = "";
+        notice = "Đã kiểm tra ảnh.";
+      } catch (error) {
+        notice = error.message;
+      } finally {
+        upload.value = "";
+        upload.disabled = false;
+        refresh();
+      }
+    });
     register(currentPath, "Ảnh đang dùng");
     refresh();
 

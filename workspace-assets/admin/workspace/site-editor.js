@@ -688,7 +688,7 @@
             throw new Error("Nháp catalog cần có cùng SHA gốc với nháp website.");
           Object.assign(payload,{products:catalog.products,categories:catalog.categories});
         }
-        const body=JSON.stringify(payload);
+        const body=JSON.stringify(window.MHMediaDraft.forPayload(payload));
         const request=async suffix=>{
           const response=await fetch("/api/workspace/site/"+suffix,{method:"POST",body,
             headers:{"Content-Type":"application/json"},redirect:"error"});
@@ -699,7 +699,7 @@
         const checked=await request("check");
         if(!checked.valid||checked.base!==payload.base)throw new Error("SHA kiểm tra không khớp bản nháp.");
         const labels={"data/site.json":"giao diện và nội dung","data/products.json":"sản phẩm","data/categories.json":"danh mục"};
-        const scope=checked.paths.map(path=>labels[path]||"tệp dữ liệu").join(", ");
+        const scope=checked.paths.map(path=>labels[path]||"ảnh mới").join(", ");
         if(!confirm("Xuất bản staging từ SHA "+payload.base.slice(0,7)+" gồm "+scope+"?"))return;
         if(captured!==localStorage.getItem(libraryKey)||
            (catalogRaw!==undefined&&catalogRaw!==localStorage.getItem(catalogKey))||

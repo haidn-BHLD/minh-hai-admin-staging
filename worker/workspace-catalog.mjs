@@ -2,7 +2,9 @@ import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
 import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
 import {check,maxJSON,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
 
-const maxBody=3*maxJSON+2048;
+import {encodedMediaLimit,workspaceImage} from "./workspace-media.mjs";
+
+const maxBody=3*maxJSON+2*encodedMediaLimit+4096;
 const files=["products","categories"];
 const sha=value=>typeof value==="string"&&/^[a-f0-9]{40}$/.test(value);
 const data=(object,status=200)=>({data:object,status});
@@ -17,7 +19,7 @@ export function catalogEdits(draft,previous){
   return new Map(files.filter(kind=>!equivalent(draft[kind],previous[kind]))
     .map(kind=>["data/"+kind+".json",workspaceJSON({[kind]:draft[kind]})]));
 }
-async function readRequest(req,siteMode){
+async function readRequest(req,siteMode,mediaOnly){
   const length=Number(req.headers.get("content-length"));
   check(req.headers.get("content-type")?.split(";")[0]==="application/json"&&Number.isSafeInteger(length)&&length>0&&length<=maxBody,
     "Bản nháp vượt giới hạn hoặc định dạng không đúng.");
@@ -36,21 +38,30 @@ async function readRequest(req,siteMode){
     }
     parts.push(decoder.decode());
   } finally {await reader.cancel();}
-  const draft=validateJSON(JSON.parse(parts.join("")));
+  const input=JSON.parse(parts.join(""));
+  check(input&&typeof input==="object"&&!Array.isArray(input),"Thiếu dữ liệu bản nháp.");
+  const {media=[],...draft}=input;
+  validateJSON(draft);
+  check(Array.isArray(media)&&media.length<=2,"Tối đa hai ảnh mới mỗi lần xuất bản.");
+  if(mediaOnly){
+    check(Object.keys(draft).length===1&&sha(draft.base)&&media.length===1,"Cần SHA gốc và một ảnh.");
+    return {...draft,media};
+  }
   const combined=files.some(kind=>Object.hasOwn(draft||{},kind));
   check(draft&&sha(draft.base)&&(siteMode
     ?(draft.site&&typeof draft.site==="object"&&!Array.isArray(draft.site)&&
        (combined?Object.keys(draft).length===4&&files.every(kind=>Array.isArray(draft[kind])):Object.keys(draft).length===2))
     :Object.keys(draft).length===3&&files.every(f=>Array.isArray(draft[f]))),
     "Cần đủ SHA gốc, sản phẩm và danh mục.");
-  return draft;
+  return {...draft,media};
 }
 
 export async function catalogRequest(req,env,access,active,claim){
   const path=new URL(req.url).pathname;
   try {
     const siteMode=path.startsWith("/api/workspace/site");
-    const draft=req.method==="POST"?await readRequest(req,siteMode):null;
+    const mediaOnly=path==="/api/workspace/media/check";
+    const draft=req.method==="POST"?await readRequest(req,siteMode,mediaOnly):null;
     const branch=githubWorkspace(access,env.WORKSPACE_GATE_SHA);
     const head=await branch.readHead();
     if(draft&&draft.base!==head)throw new PublicationConflict();
@@ -63,8 +74,24 @@ export async function catalogRequest(req,env,access,active,claim){
       const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
       return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media});
     }
+    if(mediaOnly){
+      const image=await workspaceImage(draft.media[0]);
+      return data({base:head,path:image.path,type:image.type,existing:current.has(image.path)});
+    }
     const edits=siteMode&&!Object.hasOwn(draft,"products")?new Map():catalogEdits(draft,previous);
     if(siteMode&&!equivalent(draft.site,previous.site))edits.set("data/site.json",workspaceJSON(draft.site));
+    const references=new Set();
+    function collect(value){
+      if(typeof value==="string")references.add(value.replace(/^\//,""));
+      else if(value&&typeof value==="object")Object.values(value).forEach(collect);
+    }
+    if(draft.media.length)collect([draft.site,draft.products,draft.categories]);
+    for(const entry of draft.media){
+      const image=await workspaceImage(entry);
+      check(references.has(image.path),"Ảnh mới chưa được dùng.");
+      if(!current.has(image.path))edits.set(image.path,image.bytes);
+    }
+    check(new Set([...current.keys(),...edits.keys()]).size<=18,"Snapshot staging tối đa 18 tệp nội dung.");
     if(!edits.size)return data({message:"Bản nháp trùng dữ liệu đang phục vụ."},422);
     if(path.endsWith("/check")){
       const staged=new Map([...current,...edits]);

@@ -1,0 +1,65 @@
+"use strict";
+
+(() => {
+  const key = "minh-hai-staging-media-v1";
+  const pattern = /^assets\/products\/draft-[a-f0-9]{64}\.(png|jpg|webp)$/;
+  function read() {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; }
+    catch { return {}; }
+  }
+  function list(base) {
+    const saved = read();
+    return saved.base === base && Array.isArray(saved.images) ? saved.images : [];
+  }
+  function imageURL(path) {
+    if (typeof path !== "string") return "";
+    const normalized = path.replace(/^\//, "");
+    const match = pattern.exec(normalized);
+    if (!match) return "";
+    const image = read().images?.find(record => record.path === normalized);
+    if (!image || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.contents)) return "";
+    return "data:image/" + (match[1] === "jpg" ? "jpeg" : match[1]) + ";base64," + image.contents;
+  }
+  function forPayload(payload) {
+    const values = new Set();
+    function visit(value) {
+      if (typeof value === "string") values.add(value.replace(/^\//, ""));
+      else if (value && typeof value === "object") Object.values(value).forEach(visit);
+    }
+    visit(payload);
+    const media = list(payload.base).filter(image => values.has(image.path))
+      .map(({ extension, contents }) => ({ extension, contents }));
+    if (media.length) payload.media = media;
+    return payload;
+  }
+  async function upload(file, base) {
+    const extension = /\.(png|jpe?g|webp)$/i.exec(file.name)?.[1].toLowerCase().replace("jpeg", "jpg");
+    if (!extension || file.size > 1048576 || file.size === 0)
+      throw new Error("Chọn ảnh PNG, JPEG hoặc WebP, tối đa 1 MiB.");
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("Không đọc được ảnh đã chọn."));
+      reader.readAsDataURL(file);
+    });
+    const entry = { extension, contents: encoded };
+    const response = await fetch("/api/workspace/media/check", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base, media: [entry] }), redirect: "error"
+    });
+    const result = await response.json();
+    if (!response.ok || result.base !== base || !pattern.test(result.path || ""))
+      throw new Error(result.message || "Ảnh chưa được xác nhận.");
+    if (!result.existing) {
+      const images = list(base);
+      if (!images.some(image => image.path === result.path)) {
+        if (images.length >= 2) throw new Error("Mỗi SHA gốc hỗ trợ tối đa hai ảnh mới.");
+        try {
+          localStorage.setItem(key, JSON.stringify({ base, images: [...images, { ...entry, path: result.path }] }));
+        } catch { throw new Error("Trình duyệt không còn chỗ để lưu ảnh nháp."); }
+      }
+    }
+    return result.path;
+  }
+  window.MHMediaDraft = Object.freeze({ list, imageURL, forPayload, upload });
+})();

@@ -85,13 +85,13 @@
     if (/^(https?:|mailto:|tel:)/i.test(value)) return value;
     if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("//")) return "";
     if (value.includes("\\")) return "";
-    return value.startsWith("/") ? value : joinRoot(value);
+    return value.startsWith("/") && !document.body.hasAttribute("data-published") ? value : joinRoot(value.replace(/^\//, ""));
   }
 
   function setImage(selector, path) {
     const el = document.querySelector(selector);
     if (!el) return "";
-    const url = contentURL(path);
+    const url = window.MHData.draftImage(path) || contentURL(path);
     if (!url || /^(mailto:|tel:)/i.test(url)) {
       el.removeAttribute("src");
       el.hidden = true;
@@ -471,7 +471,7 @@
   document.addEventListener("mh-page-ready", renderLayout);
   const year = document.getElementById("year");
   if (year) year.textContent = new Date().getFullYear();
-  if (window.parent !== window && new URLSearchParams(location.search).get("mh-preview") === "1") {
+  if (!document.body.hasAttribute("data-published") && window.parent !== window && new URLSearchParams(location.search).get("mh-preview") === "1") {
     const sectionSelectors = {
       consultation: "[data-category-contact]", header: ".site-header", hero: "[data-home-hero]", gallery: "[data-company-gallery-section]",
       about: "[data-home-about]", map: "[data-contact-map]",

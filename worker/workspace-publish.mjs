@@ -59,14 +59,14 @@ export async function workspacePublishing(req,env,access,active,claim){
       const current=await branch.readSnapshot(head.sha);
       mode=head.baseline?"publish":"restore";
       if(!write)return {status:200,html:html("Đã xác minh nội dung trên Pages",head.sha,manifest.sha)+
-        (mode==="restore"?form(mode,head.sha,"Khôi phục bản nền Workspace"):
+        (mode==="restore"?form(mode,head.sha,"Khôi phục phiên bản trước"):
           "<p>Thử đổi tiêu đề, mô tả sản phẩm, ảnh và mô tả danh mục.</p>"+form(mode,head.sha,"Xuất bản dữ liệu thử Workspace"))};
       check(input[2]===mode,"Thao tác không phù hợp với phiên bản đang phục vụ.");
       check(await claim()&&await active(),"Phiên hết hạn hoặc có thao tác mới trong phút này.");
       // Reuse the immutable current snapshot obtained above.
       const readSnapshot=branch.readSnapshot;
       branch.readSnapshot=sha=>sha===head.sha?current:readSnapshot(sha);
-      const request=mode==="restore"?{restore:env.WORKSPACE_GATE_SHA}:{edits:syntheticChange(current)};
+      const request=mode==="restore"?{restore:head.parent}:{edits:syntheticChange(current)};
       const result=await publishWorkspace(branch,{...request,base:head.sha,active});
       return {status:202,html:html(result.status==="queued"?"Đã commit, đang chờ triển khai":"Đã commit, chưa gửi được yêu cầu triển khai",
         result.sha,manifest.sha)};

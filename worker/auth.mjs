@@ -107,16 +107,16 @@ export async function handle(req,env) {
     (path==='/api/publish' && req.method==='POST'));
   const catalogRoute=publishingEnabled && workspaceMode && (
     (["/api/workspace/catalog","/api/workspace/site"].includes(path)&&req.method==="GET")||
-    (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish"]
+    (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish","/api/workspace/media/check"]
       .includes(path)&&req.method==="POST"));
   const editorFile=/^\/admin\/workspace\/(?:workspace|media-picker|site-editor|component-panel)\.(?:css|js)$/.test(path);
-  const rendererFile=/^\/(?:foundation|preview-foundation|preview-site|studio-layout|studio-components|design-system|home-showcase|theme|styles|preview-script|preview-category-page|preview-product-detail|preview-brands)\.(?:js|css)$/.test(path);
+  const rendererFile=/^\/(?:foundation|media-draft|preview-foundation|preview-site|studio-layout|studio-components|design-system|home-showcase|theme|styles|preview-script|preview-category-page|preview-product-detail|preview-brands)\.(?:js|css)$/.test(path);
   const previewPage=/^\/preview-design\/(?:catalog\/|category\/|product\/|brands\/)?$/.test(path);
   const workspacePage=path==="/admin/workspace/";
   const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&(
     editorFile||rendererFile||previewPage||workspacePage||path==="/catalog-model.mjs"||
     ["/assets/fonts/be-regular.ttf","/assets/fonts/be-bold.ttf","/assets/fonts/OFL.txt"].includes(path));
-  if(workspaceMode&&req.method==="GET"&&/^\/assets\/products\/(?:sample\.png|poster\.jpg)$/.test(path))
+  if(workspaceMode&&req.method==="GET"&&/^\/assets\/products\/(?:sample\.png|poster\.jpg|draft-[a-f0-9]{64}\.(?:png|jpg|webp))$/.test(path))
     return Response.redirect("https://haidn-bhld.github.io/minh-hai-admin-staging"+path,302);
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||

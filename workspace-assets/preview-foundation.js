@@ -4,12 +4,13 @@
 (() => {
   const base = new URL("./", document.currentScript.src);
   const url = path => new URL(path, base);
+  const published = document.body.hasAttribute("data-published");
   const params = new URLSearchParams(location.search);
   const local = ["localhost","127.0.0.1","[::1]"].includes(location.hostname);
-  const draftId = parent === window && params.get("mh-draft");
+  const draftId = !published && parent === window && params.get("mh-draft");
   const fullDraft = draftId && stored("minh-hai-staging-workspace-site-v1")?.drafts?.find(item => item.id === draftId);
-  const standalone = params.get("mh-catalog-preview") === "1" || Boolean(draftId);
-  const preview = standalone || (parent !== window && params.get("mh-preview") === "1");
+  const standalone = !published && (params.get("mh-catalog-preview") === "1" || Boolean(draftId));
+  const preview = !published && (standalone || (parent !== window && params.get("mh-preview") === "1"));
   function categoryURL(category) {
     return url(/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\/?$/i.test(category.path || "")
       ? category.path : "danh-muc/?category=" + encodeURIComponent(category.key)).href;
@@ -32,6 +33,7 @@
   let sourcePromise;
   const snapshotResponse=()=>sourcePromise||=fetch("/api/workspace/site",{cache:"no-store"});
   async function request(path, options) {
+    if (published) return fetch(path, options);
     if (preview) {
       const target = new URL(path, document.baseURI);
       if (fullDraft?.baseSHA && target.origin === base.origin && target.pathname === url("data/site.json").pathname)
@@ -59,7 +61,7 @@
     return response.json();
   }
   async function catalog() {
-    const local = draft();
+    const local = preview ? draft() : {};
     const { normalizeCatalogEntries } = await model();
     return Object.fromEntries(await Promise.all(types.map(async name => {
       const records = local[name] || (await source(name))[name];
@@ -194,6 +196,7 @@
   }
 
   window.MHData = Object.freeze({
+    draftImage:path => preview ? window.MHMediaDraft?.imageURL(path) || "" : "",
     fetch:request, catalog, categoryURL, loadReferences, categoryReferences, productReferences,
     pickImage:(...args) => window.MHMedia.pickImage(...args),
     consultation, destination, renderConsultation,

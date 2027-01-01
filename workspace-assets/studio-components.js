@@ -327,7 +327,8 @@
     const address = safeURL(value, media);
     if (!address || address.startsWith("#") || address.startsWith("?")) return address;
     const root = new URL(document.body.dataset.root || "./", document.baseURI);
-    return new URL(address, root).href;
+    const path = document.body.hasAttribute("data-published") ? address.replace(/^\//, "") : address;
+    return new URL(path, root).href;
   }
 
   function mapURL(value, embed) {
@@ -480,7 +481,7 @@
     } else if (type === "video") {
       content = createVideo(props);
     } else if (type === "image") {
-      const src = publicURL(props.src, true);
+      const src = window.MHData?.draftImage?.(props.src) || publicURL(props.src, true);
       if (!src) return null;
       content = document.createElement("figure");
       const image = document.createElement("img");
@@ -607,7 +608,7 @@
       if (!img) return;
       if (img !== node) preserve(img);
       if (Object.hasOwn(props,"src")) {
-        const url = publicURL(props.src,true);
+        const url = window.MHData?.draftImage?.(props.src) || publicURL(props.src,true);
         if (url) img.src = url;
         img.hidden = node.hidden = !url;
       }

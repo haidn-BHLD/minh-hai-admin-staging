@@ -96,8 +96,11 @@ export function normalizeCatalogEntries(kind, entries, previousEntries = []) {
 
 export function catalogImageURL(value, root) {
   const path = clean(value);
+  const draft = globalThis.MHData?.draftImage?.(path);
+  if (draft) return draft;
   if (!path || path.startsWith("//") || /[\\\x00-\x1f]/.test(path)) return "";
-  if (/^https?:\/\//i.test(path) || path.startsWith("/")) return path;
+  if (/^https?:\/\//i.test(path)) return path;
+  if (path.startsWith("/")) return globalThis.document?.body.hasAttribute("data-published") ? root + path.slice(1) : path;
   if (/^[a-z][a-z\d+.-]*:/i.test(path)) return "";
   return root + path.replace(/^\.\//, "");
 }

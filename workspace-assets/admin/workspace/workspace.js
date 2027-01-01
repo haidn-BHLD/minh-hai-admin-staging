@@ -46,7 +46,44 @@ function localNotice() {
   const text = sourceChanged
     ? "Dữ liệu nguồn đã đổi kể từ khi tạo bản nháp. Hãy đối chiếu bản nháp đã lưu với bản đang phục vụ trước khi áp dụng."
     : "Đang xem bản nháp lưu trên trình duyệt này. Dữ liệu công khai chưa thay đổi.";
-  main.append(node("p", text, "catalog-local-notice"));
+  const notice = node("div", "", "catalog-local-notice");
+  notice.append(node("p", text));
+  if (sourceChanged) notice.append(button("Cất nháp cũ và mở bản đang phục vụ", archiveCatalogDraft));
+  main.append(notice);
+}
+
+const catalogArchiveKey = storeKey + "-archive";
+
+async function archiveCatalogDraft() {
+  if (busy || !sourceChanged || !confirm("Giữ bản nháp cũ trong kho lưu cục bộ và mở dữ liệu đang phục vụ?")) return;
+  try {
+    const raw = localStorage.getItem(storeKey);
+    if (raw !== storedDraftRaw || !raw) throw new Error("Bản nháp đã thay đổi. Hãy tải lại trước.");
+    const archive = JSON.parse(localStorage.getItem(catalogArchiveKey) || "[]");
+    if (!archive.some(entry => entry.raw === raw)) {
+      archive.push({ at: new Date().toISOString(), raw });
+      localStorage.setItem(catalogArchiveKey, JSON.stringify(archive));
+    }
+    localStorage.removeItem(storeKey);
+    await load();
+    notify("Đã cất bản nháp cũ. Bạn đang xem dữ liệu công khai hiện hành.");
+  } catch (error) { notify(error.message || "Không cất được bản nháp. Bản gốc vẫn được giữ."); }
+}
+
+function downloadCatalogArchive() {
+  try {
+    const items = JSON.parse(localStorage.getItem(catalogArchiveKey) || "[]");
+    const archive = items.map(({at,raw}) => {
+      const catalog = JSON.parse(raw);
+      return {at,catalog,media:window.MHMediaDraft.list(catalog.baseSHA)};
+    });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(archive,null,2)],{type:"application/json"}));
+    const link = node("a");
+    link.href = url;
+    link.download = "ban-nhap-catalog-da-cat.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  } catch { notify("Không tải được kho bản nháp."); }
 }
 
 function saveCatalog(next) {
@@ -237,6 +274,7 @@ function publishControls() {
   const status=node("a","Trạng thái xuất bản","catalog-preview");
   status.href="/admin/publish";
   controls.append(status,button("Đối chiếu bản đang phục vụ",load));
+  if (localStorage.getItem(catalogArchiveKey)) controls.append(button("Tải bản nháp đã cất",downloadCatalogArchive));
   if (!draft||sourceChanged) return controls;
   const action=button("Kiểm tra và xuất bản",async()=>{
     if(busy)return;

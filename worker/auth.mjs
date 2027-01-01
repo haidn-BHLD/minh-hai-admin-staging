@@ -1,3 +1,4 @@
+import {revoke} from './revoke.mjs';
 import {loginScreen,css} from './login.mjs';
 // Staging only. Browser receives an opaque handle; GitHub credentials stay server-side.
 const userID = 338984463;
@@ -49,8 +50,9 @@ async function sendGitHub(url,options,stage) {
     ...options,redirect:'manual',signal:AbortSignal.timeout(7000)
   }));
   if(r.type==='opaqueredirect'||(r.status>=300 && r.status<400)) throw new AuthFailure(stage+'_REDIRECT');
-  if(r.status===429 || (r.status===403 && r.headers.get('x-ratelimit-remaining')==='0'))
+  if(r.status===429 || (r.status===403 && (r.headers.get('x-ratelimit-remaining')==='0'||r.headers.has('retry-after'))))
     throw new AuthFailure(stage+'_LIMIT');
+  if(options.headers.Authorization && [401,403,404].includes(r.status)) throw new AuthFailure('MH_AUTH_REVOKED');
   if(!r.ok) throw new AuthFailure(stage+'_HTTP');
   return at(stage+'_JSON',()=>r.json());
 }
@@ -101,8 +103,7 @@ export async function handle(req,env) {
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
   if ((path==='/auth/login' && req.method==='POST') ||
       (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
-      ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid)) ||
-      (path==='/auth/logout' && req.method==='POST' && (read(req,sid)||read(req,flow)))) {
+      ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid))) {
     // Hard cap before allocating random per-login objects or calling GitHub.
     const cap=path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
     const allowed=await at('MH_LIMIT_STORE',()=>env.SESSIONS.getByName('limit:'+path).allow(cap));
@@ -146,28 +147,40 @@ export async function handle(req,env) {
     if(token?.error==='redirect_uri_mismatch') return fail('MH_GH_CALLBACK');
     if(token?.error || typeof token?.access_token!=='string' || !token.access_token) return fail('MH_GH_TOKEN');
     const {access_token,expires_in}=token;
-    if(!Number.isSafeInteger(expires_in) || expires_in<60) return fail('MH_GH_EXPIRY');
-    if(!await at('MH_AUTHZ',()=>authorized(access_token,env.GITHUB_APP_ID))) return fail('MH_ACCESS');
+    const reject=async tag=>{await revoke(env,access_token);return fail(tag)};
+    if(!Number.isSafeInteger(expires_in) || expires_in<60) return reject('MH_GH_EXPIRY');
+    try {
+      if(!await at('MH_AUTHZ',()=>authorized(access_token,env.GITHUB_APP_ID))) return reject('MH_ACCESS');
+    } catch(e) {await revoke(env,access_token);throw e}
     const prev=read(req,sid);
-    if(prev) await at('MH_SESSION_ROTATE',async()=> (await ref('session',prev)).take());
+    if(prev) await at('MH_SESSION_ROTATE',async()=> (await ref('session',prev)).close());
     const id=random(),duration=Math.min(ttl,expires_in-30);
     await at('MH_SESSION_SAVE',async()=> (await ref('session',id)).save({access:access_token,until:Date.now()+duration*1000}));
     return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),flow,'',0),sid,id,duration);
   }
   const id=read(req,sid);
   if(req.method==='POST' && path==='/auth/logout') {
-    if(id) await (await ref('session',id)).take();
+    const result=id && await (await ref('session',id)).close();
     const pending=read(req,flow);
     if(pending) await (await ref('flow',pending)).take();
-    return cookie(cookie(reply(303,null,{Location:u.origin+'/admin/'}),sid,'',0),flow,'',0);
+    const done=['pending','unconfirmed'].includes(result)
+      ?reply(202,'Đã đóng phiên tại Studio. GitHub chưa xác nhận thu hồi token. Quay lại /admin/.')
+      :reply(303,null,{Location:u.origin+'/admin/'+(result==='revoked'?'?logout=ok':'')});
+    return cookie(cookie(done,sid,'',0),flow,'',0);
   }
   if(req.method==='GET' && (path==='/api/session' || path==='/admin/')) {
     const session=id && await at('MH_SESSION_READ',async()=> (await ref('session',id)).current());
     if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
-    if(!await authorized(session.access,env.GITHUB_APP_ID)) {
-      await (await ref('session',id)).take();
+    const store=await ref('session',id);
+    let allowed;
+    try {allowed=await authorized(session.access,env.GITHUB_APP_ID)}
+    catch(e){if(!(e instanceof AuthFailure && e.message==='MH_AUTH_REVOKED'))throw e}
+    if(!allowed) {
+      await store.close();
       return cookie(reply(403,'Đã thu hồi quyền.'),sid,'',0);
     }
+    const active=async()=>Date.now()<session.until && (await store.current())?.access===session.access;
+    if(!await active()) return cookie(reply(401,'Phiên không còn hiệu lực.'),sid,'',0);
     if(path==='/admin/') return screen(true);
     return Response.json({environment:'staging',appID:Number(env.GITHUB_APP_ID),repository,
       repositoryID:repoID,repositoryCount:1,access:'selected',userID,permissions:{contents:'write',actions:'read',metadata:'read'},

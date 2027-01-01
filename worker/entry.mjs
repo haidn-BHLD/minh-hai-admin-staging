@@ -1,3 +1,4 @@
+import {revoke} from './revoke.mjs';
 import {DurableObject} from 'cloudflare:workers';
 import {safeHandle} from './auth.mjs';
 
@@ -18,7 +19,36 @@ export class Session extends DurableObject {
       return value && Date.now()<value.until ? value : null;
     });
   }
-  async alarm() {await this.ctx.storage.deleteAll()}
+  // Each session has a unique object. Remove access before any network I/O.
+  async close() {
+    const s=this.ctx.storage;
+    const pending=await s.transaction(async t=>{
+      const v=await t.get('session');
+      await t.delete('session');
+      if(!v?.access) return await t.get('pending');
+      const record={access:v.access,attempt:0};
+      await t.put('pending',record);
+      return record;
+    });
+    if(!pending) return 'absent';
+    if(await revoke(this.env,pending.access)) {
+      await s.delete('pending');
+      return 'revoked';
+    }
+    if(pending.attempt>=3) {
+      await s.delete('pending');
+      console.warn('MH_REVOKE_UNCONFIRMED');
+      return 'unconfirmed';
+    }
+    await s.setAlarm(Date.now()+60000*4**pending.attempt);
+    await s.put('pending',{...pending,attempt:pending.attempt+1});
+    return 'pending';
+  }
+  async alarm() {
+    const v=await this.ctx.storage.get('session');
+    if(v?.until>Date.now()) return this.ctx.storage.setAlarm(v.until);
+    await this.close();
+  }
   // One fixed record per bucket. Never log or persist raw request IPs, cookies or OAuth codes.
   async allow(limit) {
     const minute=Math.floor(Date.now()/60000);

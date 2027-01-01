@@ -1,0 +1,16 @@
+name: Workspace schema on staging
+on:
+  push:
+    branches: [worker-staging]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository_id == '1519644566' && github.ref == 'refs/heads/worker-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node --test tests/workspace-snapshot.test.mjs

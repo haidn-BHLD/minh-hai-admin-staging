@@ -90,9 +90,9 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   dispatch=true;
   assert.equal((await ui("retry",changed)).status,202);
   assert.equal(commits,1);
-  assert.doesNotMatch((await ui()).html,/Khôi phục bản nền/);
+  assert.doesNotMatch((await ui()).html,/Khôi phục phiên bản trước/);
   served=changed;
-  assert.match((await ui()).html,/Khôi phục bản nền/);
+  assert.match((await ui()).html,/Khôi phục phiên bản trước/);
   const catalog=await catalogRequest(new Request("https://staging.invalid/api/workspace/catalog"),{WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
   assert.equal(catalog.status,200);
   assert.equal(catalog.data.base,changed);
@@ -117,6 +117,14 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.ok(combo.data.paths.includes("data/site.json"));
   assert.equal((await validateSiteDraft({base:trusted,site:siteDraft})).status,409);
   assert.equal((await validateSiteDraft({base:changed,site:siteDraft,products})).status,422);
+  const png={extension:"png",contents:image};
+  const pngPath="assets/products/draft-"+createHash("sha256").update(Buffer.from(image,"base64")).digest("hex")+".png";
+  const combined={base:changed,site:{...siteDraft,hero:{...siteDraft.hero,image:pngPath}},products,categories,media:[png]};
+  const mediaCheck=await validateSiteDraft(combined);
+  assert.equal(mediaCheck.status,200);
+  assert.deepEqual(mediaCheck.data.paths.sort(),["data/site.json","data/products.json","data/categories.json",pngPath].sort());
+  assert.equal((await validateSiteDraft({...combined,media:[{...png,extension:"jpg"}]})).status,422);
+  assert.equal((await validateSiteDraft({...combined,site:siteDraft})).status,422);
   const count=calls;
   assert.equal((await ui("restore",changed)).status,202);
   assert.ok(calls-count<39);

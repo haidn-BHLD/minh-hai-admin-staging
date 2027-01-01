@@ -130,7 +130,11 @@ export function githubWorkspace(access,trusted){
       const html=await response.arrayBuffer();
       check(html.byteLength<=524288,"HTML staging vượt giới hạn.");
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",html)),v=>v.toString(16).padStart(2,"0")).join("");
-      check(hash===manifest.html_sha256&&new TextDecoder().decode(html).includes("<code>"+manifest.sha+"</code>"),
+      const document=new TextDecoder().decode(html);
+      const marker=manifest.renderer_sha
+        ? '<meta name="studio-revision" content="'+manifest.sha+'">'
+        : "<code>"+manifest.sha+"</code>";
+      check(hash===manifest.html_sha256&&document.includes(marker),
         "HTML và thông tin phiên bản chưa đồng bộ.");
       return manifest;
     }

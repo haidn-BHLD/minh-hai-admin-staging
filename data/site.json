@@ -1,1 +1,27 @@
-{"hero":{"title":"Workspace staging · Đã xuất bản thử","description":"Dữ liệu tổng hợp cho Studio.","image":"assets/products/poster.jpg"},"about":{"title":"Giới thiệu mẫu"},"contact":{"phone":"+12025550101"},"header":{"brand_name":"Studio staging"},"layout":{"blocks":[{"id":"note","type":"text","props":{"text":"Bản mẫu kiểm tra xuất bản"}}]}}
+{
+  "hero": {
+    "title": "Workspace staging",
+    "description": "Dữ liệu tổng hợp cho Studio.",
+    "image": "assets/products/sample.png"
+  },
+  "about": {
+    "title": "Giới thiệu mẫu"
+  },
+  "contact": {
+    "phone": "+12025550101"
+  },
+  "header": {
+    "brand_name": "Studio staging"
+  },
+  "layout": {
+    "blocks": [
+      {
+        "id": "note",
+        "type": "text",
+        "props": {
+          "text": "Bản mẫu kiểm tra xuất bản"
+        }
+      }
+    ]
+  }
+}

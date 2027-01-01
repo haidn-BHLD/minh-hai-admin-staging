@@ -1,1 +1,27 @@
-{"products":[{"id":"product-demo","slug":"demo","name":"Sản phẩm mẫu","brand":"Demo","category":"sample","categories":["extra"],"image":"assets/products/poster.jpg","image_alt":"Sản phẩm mẫu","description":"Bản ghi tổng hợp đã đổi qua Admin Studio.","specifications":[{"label":"Phiên bản","value":"Mẫu"}],"seo":{"title":"Sản phẩm mẫu","description":"Thông tin minh họa phục vụ kiểm thử."}}]}
+{
+  "products": [
+    {
+      "id": "product-demo",
+      "slug": "demo",
+      "name": "Sản phẩm mẫu",
+      "brand": "Demo",
+      "category": "sample",
+      "categories": [
+        "extra"
+      ],
+      "image": "assets/products/sample.png",
+      "image_alt": "Sản phẩm mẫu",
+      "description": "Một bản ghi thuộc hai danh mục thử nghiệm.",
+      "specifications": [
+        {
+          "label": "Phiên bản",
+          "value": "Mẫu"
+        }
+      ],
+      "seo": {
+        "title": "Sản phẩm mẫu",
+        "description": "Thông tin minh họa phục vụ kiểm thử."
+      }
+    }
+  ]
+}

@@ -47,7 +47,7 @@
   function card(p) {
     const m = categoryMeta(productCategoryKeys(p)[0]);
     return window.MHDesign.productCard({
-      href: productHref(p), img: catalogImageURL(p.image, root), frame:p.image_frame,
+      href: productHref(p), img: catalogImageURL(p.image, root),
       name: p.name || "Sản phẩm bảo hộ", alt: p.image_alt || p.seo?.alt || p.name || "Sản phẩm bảo hộ",
       brand: profileLabel(p,profiles) || "Đang cập nhật", description: p.description || "Xem thông tin chi tiết sản phẩm.",
       category: m.name || "Bảo hộ lao động", visual: m.visual || "visual-dark", glyph: m.glyph || "PPE",
@@ -94,7 +94,11 @@
     if (reset) reset.disabled = activeCategory === "all" && activeBrand === "all" && !searchTerms.length;
     if(!filtered.length){grid.className="product-grid empty";window.MHDesign.status(grid, "empty", "Chưa có sản phẩm phù hợp.");renderPagination(0);return;}
     const start=(currentPage-1)*PAGE_SIZE;
-    grid.className="product-grid";grid.innerHTML=filtered.slice(start,start+PAGE_SIZE).map(card).join("");renderPagination(filtered.length);
+    const shown=filtered.slice(start,start+PAGE_SIZE);
+    grid.className="product-grid";
+    grid.innerHTML=shown.map(card).join("");
+    window.MHDesign.applyCardFrames(grid,shown);
+    renderPagination(filtered.length);
     if(scroll) document.getElementById("product-grid")?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
   }
 

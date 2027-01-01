@@ -31,7 +31,7 @@
   function card(p) {
     const m = meta();
     return window.MHDesign.productCard({
-      href: productHref(p), img: catalogImageURL(p.image, root), frame:p.image_frame,
+      href: productHref(p), img: catalogImageURL(p.image, root),
       name: p.name || "Sản phẩm bảo hộ", alt: p.image_alt || p.seo?.alt || p.name || "Sản phẩm bảo hộ",
       brand: p.brand || "Đang cập nhật", description: p.description || "Xem thông tin chi tiết sản phẩm.",
       category: m.name || "Bảo hộ lao động", visual: m.visual || "visual-dark", glyph: m.glyph || "PPE",
@@ -52,7 +52,9 @@
     window.MHDesign.status(grid);
     grid.hidden = false;
     grid.className = empty ? "product-grid empty" : "product-grid";
-    grid.innerHTML = all.slice(start,start+PAGE_SIZE).map(card).join("");
+    const shown=all.slice(start,start+PAGE_SIZE);
+    grid.innerHTML=shown.map(card).join("");
+    window.MHDesign.applyCardFrames(grid,shown);
     if (empty && activeBrand !== "all") {
       const clear = document.createElement("button");
       clear.className = "btn btn-ghost";

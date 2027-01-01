@@ -9,7 +9,7 @@ const read=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const sha=/^[0-9a-f]{40}$/;
 const {GITHUB_SHA:trusted,GITHUB_REF:ref,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:event,BASE:base,CANDIDATE:revision}=process.env;
 const contentBaseline="8bc64d139b2e087bc91c061709b7e5b5e86e3fd3";
-const renderer="b1c1a6338e63e4e95632dcc4eba745235aedcabe";
+const renderer="a793ce9dc98ddbbd93985e14639961099d6738bf";
 const prefix="/minh-hai-admin-staging/";
 const head=name=>read("rev-parse","origin/"+name).toString().trim();
 if(repo!=="haidn-BHLD/minh-hai-admin-staging"||ref!=="refs/heads/staging"||event!=="repository_dispatch"||
@@ -122,7 +122,7 @@ for(const profile of data.site.brands||[]) {
 write("404.html",'<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Không tìm thấy trang</title><h1>Không tìm thấy trang</h1><a href="'+prefix+'">Về trang chủ</a></html>');
 write("sitemap.xml",'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
   [...sitemap].sort().map(url=>"<url><loc>"+escape(url)+"</loc></url>").join("")+"</urlset>\n");
-write("seo-report.json",JSON.stringify({environment:"staging",sha:revision,indexable:false,pages:audit}));
+write("seo-report.json",JSON.stringify({environment:"staging",sha:revision,indexable:false,pages:audit,linkIssues:data.linkIssues}));
 write("robots.txt","User-agent: *\nDisallow: /\nSitemap: "+documentRoot+"sitemap.xml\n");
 writeFileSync("_site/version.json",JSON.stringify({environment:"staging",mode:"workspace-v1",sha:revision,
   trusted_sha:trusted,renderer_sha:renderer,html_sha256:hashes["index.html"],media,files:hashes}),{flag:"wx"});

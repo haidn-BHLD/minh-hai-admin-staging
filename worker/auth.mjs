@@ -1,3 +1,4 @@
+import {allowedPath,jsonPaths} from "../lib/snapshot.mjs";
 import {catalogRequest} from "./workspace-catalog.mjs";
 import {workspacePublishing} from "./workspace-publish.mjs";
 import {publishing} from './publish.mjs';
@@ -116,7 +117,8 @@ export async function handle(req,env) {
   const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&(
     editorFile||rendererFile||previewPage||workspacePage||path==="/catalog-model.mjs"||
     ["/assets/fonts/be-regular.ttf","/assets/fonts/be-bold.ttf","/assets/fonts/OFL.txt"].includes(path));
-  if(workspaceMode&&req.method==="GET"&&/^\/assets\/products\/(?:sample\.png|poster\.jpg|draft-[a-f0-9]{64}\.(?:png|jpg|webp))$/.test(path))
+  const contentPath=path.slice(1);
+  if(workspaceMode&&req.method==="GET"&&allowedPath(contentPath)&&!jsonPaths.includes(contentPath))
     return Response.redirect("https://haidn-bhld.github.io/minh-hai-admin-staging"+path,302);
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||

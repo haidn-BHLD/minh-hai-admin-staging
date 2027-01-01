@@ -157,6 +157,10 @@ test("staging catalog and Workspace HTML reject anonymous and cross-origin reque
     GITHUB_CLIENT_SECRET:"fake-local-secret",SESSIONS:{},PUBLISH_MODE:"workspace-v1",WORKSPACE_GATE_SHA:"a".repeat(40)};
   for(const path of ["/api/workspace/catalog","/admin/workspace/","/api/workspace/site","/preview-design/"])
     assert.equal((await safeHandle(new Request(origin+path),env)).status,401);
+  const picture=await safeHandle(new Request(origin+"/data/assets/company/banner.webp"),env);
+  assert.equal(picture.status,302);
+  assert.equal(picture.headers.get("location"),"https://haidn-bhld.github.io/minh-hai-admin-staging/data/assets/company/banner.webp");
+  assert.equal((await safeHandle(new Request(origin+"/data/site.json"),env)).status,404);
   const endpoint=origin+"/api/workspace/catalog/publish";
   for(const [requestOrigin,expected] of [[origin,401],["https://invalid.example",403]]){
     const request=new Request(endpoint,{method:"POST",headers:{Origin:requestOrigin,"Sec-Fetch-Site":"same-origin"}});

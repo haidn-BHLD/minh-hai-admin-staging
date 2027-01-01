@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
-import {catalogRequest} from "../worker/workspace-catalog.mjs";
+import {catalogEdits,catalogRequest} from "../worker/workspace-catalog.mjs";
 import {workspacePublishing} from "../worker/workspace-publish.mjs";
 import {sampleCatalog} from "./catalog-sample.mjs";
 import {image} from "../worker/fixtures.mjs";
@@ -125,4 +125,12 @@ test("staging catalog and Workspace HTML reject anonymous and cross-origin reque
     const request=new Request(endpoint,{method:"POST",headers:{Origin:requestOrigin,"Sec-Fetch-Site":"same-origin"}});
     assert.equal((await safeHandle(request,env)).status,expected);
   }
+});
+
+
+test("catalog publication preserves unchanged blobs despite key order and JSON formatting",()=>{
+  const previous={products:[{id:"p",description:"Cũ"}],categories:[{id:"c",name:"Danh mục"}]};
+  const draft={products:[{description:"Mới",id:"p"}],categories:[{name:"Danh mục",id:"c"}]};
+  assert.deepEqual([...catalogEdits(draft,previous).keys()],["data/products.json"]);
+  assert.equal(catalogEdits(previous,previous).size,0);
 });

@@ -1,11 +1,22 @@
 import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
 import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
-import {check,maxJSON,validateSnapshot} from "../lib/snapshot.mjs";
+import {check,maxJSON,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
 
 const maxBody=2*maxJSON+2048;
 const files=["products","categories"];
 const sha=value=>typeof value==="string"&&/^[a-f0-9]{40}$/.test(value);
 const data=(object,status=200)=>({data:object,status});
+function equivalent(left,right){
+  if(left===right)return true;
+  if(!left||!right||typeof left!=="object"||typeof right!=="object"||Array.isArray(left)!==Array.isArray(right))return false;
+  if(Array.isArray(left))return left.length===right.length&&left.every((item,i)=>equivalent(item,right[i]));
+  const keys=Object.keys(left);
+  return keys.length===Object.keys(right).length&&keys.every(k=>Object.hasOwn(right,k)&&equivalent(left[k],right[k]));
+}
+export function catalogEdits(draft,previous){
+  return new Map(files.filter(kind=>!equivalent(draft[kind],previous[kind]))
+    .map(kind=>["data/"+kind+".json",workspaceJSON({[kind]:draft[kind]})]));
+}
 async function readRequest(req){
   const length=Number(req.headers.get("content-length"));
   check(req.headers.get("content-type")?.split(";")[0]==="application/json"&&Number.isSafeInteger(length)&&length>0&&length<=maxBody,
@@ -25,7 +36,7 @@ async function readRequest(req){
     }
     parts.push(decoder.decode());
   } finally {await reader.cancel();}
-  const draft=JSON.parse(parts.join(""));
+  const draft=validateJSON(JSON.parse(parts.join("")));
   check(draft&&Object.keys(draft).length===3&&sha(draft.base)&&files.every(f=>Array.isArray(draft[f])),
     "Cần đủ SHA gốc, sản phẩm và danh mục.");
   return draft;
@@ -47,7 +58,8 @@ export async function catalogRequest(req,env,access,active,claim){
       const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
       return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media});
     }
-    const edits=new Map(files.map(kind=>["data/"+kind+".json",workspaceJSON({[kind]:draft[kind]})]));
+    const edits=catalogEdits(draft,previous);
+    if(!edits.size)return data({message:"Bản nháp trùng dữ liệu đang phục vụ."},422);
     if(path.endsWith("/check")){
       const staged=new Map([...current,...edits]);
       await validateSnapshot(staged,previous);

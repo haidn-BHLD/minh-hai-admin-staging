@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs";
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync,rmSync} from "node:fs";
@@ -116,4 +118,54 @@ test("publication coordinator sends single compare-and-swap commit and preserves
   assert.deepEqual(await publishWorkspace(repo,request),{status:"committed",sha:result,base});
   await assert.rejects(publishWorkspace(repo,request),PublicationConflict);
   assert.equal(commits,1);
+});
+
+function overridden(){
+  const map=files();
+  map.set("assets/products/poster.jpg",readFileSync(new URL("./fixtures/workspace.jpg",import.meta.url)));
+  map.set("assets/products/thumb.webp",Buffer.from("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=","base64"));
+  map.set("assets/videos/sample.vtt",Buffer.from("WEBVTT\n\n00:00.000 --> 00:03.000\nPhụ đề minh họa.\n"));
+  return change(map,"data/site.json",v=>{
+    const L=v.layout;
+    L.shared.group={id:"shared-group",type:"row",children:[
+      {id:"shared-text",type:"text",props:{text:"Gốc"}}
+    ]};
+    L.pages={product:[{id:"instance",type:"row",ref:"group",overrides:{
+      "shared-text":{props:{text:"Ghi đè ở bản dùng chung"}}
+    }},{id:"demo-video",type:"video",props:{src:"https://media.example.invalid/demo.webm",poster:"assets/products/poster.jpg",
+      captions:"assets/videos/sample.vtt",title:"Video thử"}}]};
+    L.regions={productHead:{id:"region-productHead",type:"row",children:[
+      {id:"part-productHead-1",origin:"part-productHead-1",type:"heading",props:{text:"Tên trong vùng"}}
+    ]}};
+    L.regionCopies={"category:extra":{categoryHead:{id:"category-copy",type:"row",children:[
+      {id:"copy-child",origin:"part-categoryHead-1",type:"heading"}
+    ]}}};
+    L.pageOverrides={"product:product-demo":{
+      "instance--shared-text":{type:"text",props:{text:"Ghi đè ở trang sản phẩm"}},
+      "part-productHead-1":{type:"heading",props:{text:"Tiêu đề riêng"}}
+    }};
+    L.design.scopes["component:product:product-demo/instance--shared-text"]={light:{mobile:{accent:"#204b82"}}};
+    v.about.image="assets/products/thumb.webp";
+  });
+}
+test("Workspace region copies, inherited overrides, video captions and raster formats",async()=>{
+  const validated=await validateSnapshot(overridden());
+  assert.equal(validated.site.layout.regionCopies["category:extra"].categoryHead.children[0].type,"heading");
+  assert.match(validated.site.layout.pages.product[1].props.src,/\.webm$/);
+});
+test("reject overrides outside their page, invalid media and unsafe video sources",async()=>{
+  const site="data/site.json";
+  const bad=[
+    change(overridden(),site,v=>{v.layout.regionCopies["product:product-demo"]=v.layout.regionCopies["category:extra"];}),
+    change(overridden(),site,v=>{v.layout.regions.productHead.children[0].origin="part-categoryHead-1";}),
+    change(overridden(),site,v=>{v.layout.pages.product[0].overrides["shared-text"].type="image";}),
+    change(overridden(),site,v=>{v.layout.pageOverrides["product:product-demo"]["region-brandLogo"]={props:{gapSize:"8"}};}),
+    change(overridden(),site,v=>{v.layout.pages.product[1].props.src="https://media.example.invalid/video.html";}),
+    change(overridden(),site,v=>{v.layout.pages.product[1].props.src="https://user@media.example.invalid/video.mp4";}),
+    change(overridden(),site,v=>{v.layout.pages.product[1].props.captions="assets/products/poster.jpg";}),
+    overridden().set("assets/products/poster.jpg",files().get(png)),
+    overridden().set("assets/products/thumb.webp",Buffer.from("RIFF pretend WEBP")),
+    overridden().set("assets/videos/sample.vtt",Buffer.from("WEBVTT\n\nSTYLE\n::cue {...}"))
+  ];
+  for(const input of bad)await assert.rejects(validateSnapshot(input));
 });

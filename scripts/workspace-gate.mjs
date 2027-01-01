@@ -1,6 +1,6 @@
 // Execute from a trusted checkout. Never load modules or run code from a content revision.
 import {execFileSync} from "node:child_process";
-import {allowedPath,jsonPaths,maxJSON,maxPNG,maxTotal,validateSnapshot,check} from "../lib/snapshot.mjs";
+import {allowedPath,fileLimit,maxTotal,validateSnapshot,check} from "../lib/snapshot.mjs";
 const sha=/^[0-9a-f]{40}$/;
 const git=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const read=(...args)=>git(...args).toString("utf8").trim();
@@ -20,7 +20,7 @@ function files(tree) {
   let total=0;
   for(const [path,entry] of tree) if(allowedPath(path)){
     check(entry.mode==="100644"&&entry.type==="blob","Chỉ chấp nhận tệp nội dung thông thường.");
-    const limit=jsonPaths.includes(path)?maxJSON:maxPNG;
+    const limit=fileLimit(path);
     const size=Number(read("cat-file","-s",entry.oid));
     total+=size;
     check(size<=limit&&total<=maxTotal,"Tệp Git vượt giới hạn.");

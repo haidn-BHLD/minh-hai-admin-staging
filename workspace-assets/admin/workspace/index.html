@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Quản trị Minh Hải</title>
+<link rel="stylesheet" href="workspace.css">
+<script src="../../foundation.js" defer></script>
+<link rel="stylesheet" href="media-picker.css">
+<script src="media-picker.js" defer></script>
+<script src="workspace.js" type="module"></script>
+</head>
+<body>
+<div id="menu-backdrop" hidden></div>
+<aside id="sidebar" aria-label="Menu quản trị">
+  <button id="menu-close" type="button" hidden>Đóng menu <span aria-hidden="true">×</span></button>
+  <a class="brand" href="#tong-quan"><span>MH</span><strong>Minh Hải TN<small>Quản trị website</small></strong></a>
+  <nav aria-label="Điều hướng quản trị">
+    <a href="#tong-quan">Tổng quan</a>
+    <a href="#san-pham">Sản phẩm</a>
+    <a href="#danh-muc">Danh mục</a>
+  </nav>
+  <a class="visit" href="https://haidn-bhld.github.io/minh-hai-admin-staging/" target="_blank" rel="noopener">Pages thử ↗</a>
+</aside>
+<div class="shell">
+  <header class="top"><button id="menu" type="button" aria-controls="sidebar" aria-expanded="true">☰ <span>Menu</span></button><span id="breadcrumb">Quản trị / Tổng quan</span><select id="theme" aria-label="Giao diện"><option value="system">Theo hệ thống</option><option value="light">Sáng</option><option value="dark">Tối</option></select></header>
+  <main id="main" aria-busy="true"><div class="skeleton"></div><p role="status">Đang tải dữ liệu…</p></main>
+</div>
+<dialog id="editor" aria-labelledby="edit-title">
+<form id="product-form">
+<header><h2 id="edit-title">Chỉnh sửa sản phẩm</h2><button type="button" data-close aria-label="Đóng">×</button></header>
+<div class="fields">
+<label>Tên sản phẩm<input name="name" required></label>
+<label>Danh mục chính<select name="category" required></select></label>
+<fieldset class="wide product-category-options" aria-describedby="categories-help">
+  <legend>Danh mục bổ sung</legend>
+  <p id="categories-help">Chọn các danh mục khác mà sản phẩm cũng cần xuất hiện.</p>
+  <div id="additional-categories"></div>
+</fieldset>
+<label>Thương hiệu<input name="brand" required></label>
+<div class="wide catalog-cover">
+  <input type="hidden" name="image">
+  <div data-image-picker></div>
+  <label>Mô tả ảnh<input name="image_alt" placeholder="Mô tả ngắn nội dung ảnh"></label>
+</div>
+<label class="wide">Mô tả ngắn<textarea name="description" rows="4"></textarea></label>
+<details class="wide"><summary>Tùy chọn nâng cao</summary><label>Đường dẫn ngắn<input name="slug"></label><label>Thông tin chi tiết<textarea name="details" rows="4"></textarea></label></details>
+</div>
+<p class="catalog-editor-error" data-editor-error role="alert" hidden></p>
+<footer><span>Bản nháp trên trình duyệt này</span><button type="button" data-close>Hủy</button><button class="primary">Lưu bản nháp</button></footer>
+</form>
+</dialog>
+<dialog id="category-editor" aria-labelledby="category-editor-title">
+  <form id="category-form">
+    <header>
+      <h2 id="category-editor-title">Thêm danh mục</h2>
+      <button type="button" data-category-close aria-label="Đóng biểu mẫu danh mục">×</button>
+    </header>
+    <div class="fields">
+      <label>Tên danh mục<input name="name" required maxlength="120"></label>
+      <label>Mã danh mục
+        <input name="key" required maxlength="80" autocomplete="off" aria-describedby="category-key-help">
+        <small id="category-key-help">Giữ mã này để liên kết sản phẩm và đường dẫn luôn ổn định.</small>
+      </label>
+      <label>Nhóm cha<select name="parent"></select></label>
+      <label>Loại danh mục<select name="type">
+        <option value="">Chưa phân loại</option>
+        <option value="product">Danh mục sản phẩm</option>
+        <option value="collection">Nhóm trưng bày</option>
+        <option value="industry">Ngành nghề</option>
+        <option value="environment">Môi trường làm việc</option>
+        <option value="purpose">Công dụng</option>
+        <option value="custom">Nhóm tùy chỉnh</option>
+      </select></label>
+      <label class="wide" data-custom-group hidden>Tên loại danh mục<input name="type_label" maxlength="80" list="custom-groups" placeholder="Chọn nhóm có sẵn hoặc đặt tên mới"></label>
+      <datalist id="custom-groups"></datalist>
+      <fieldset class="wide product-category-options">
+        <legend>Vị trí hiển thị tự động</legend>
+        <div>
+          <label><input type="checkbox" name="show_home">Trang chủ</label>
+          <label><input type="checkbox" name="show_menu">Menu</label>
+          <label><input type="checkbox" name="show_filter">Bộ lọc sản phẩm</label>
+        </div>
+        <p>Trang riêng của danh mục vẫn mở được khi bỏ chọn cả ba vị trí.</p>
+      </fieldset>
+      <div class="wide catalog-cover">
+  <input type="hidden" name="image">
+  <div data-image-picker></div>
+  <label>Mô tả ảnh<input name="image_alt" placeholder="Mô tả ngắn nội dung ảnh"></label>
+</div>
+      <label>Tên hiển thị trong bộ lọc<input name="filter" maxlength="120"></label>
+      <label>Đường dẫn hiện tại<input name="public_path" readonly></label>
+      <label class="wide">Mô tả<textarea name="description" rows="4"></textarea></label>
+    </div>
+    <p class="catalog-editor-error" data-editor-error role="alert" hidden></p>
+    <footer>
+      <span>Bản nháp trên trình duyệt này</span>
+      <button type="button" data-category-close>Hủy</button>
+      <button class="primary" type="submit">Lưu bản nháp</button>
+    </footer>
+  </form>
+</dialog>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

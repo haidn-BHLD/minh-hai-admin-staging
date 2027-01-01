@@ -57,8 +57,7 @@ export async function workspacePublishing(req,env,access,active,claim){
     let mode=null;
     if(verified){
       const current=await branch.readSnapshot(head.sha);
-      const title=JSON.parse(encoder.decode(current.get("data/site.json"))).hero?.title;
-      mode=title===heading?"restore":"publish";
+      mode=head.baseline?"publish":"restore";
       if(!write)return {status:200,html:html("Đã xác minh nội dung trên Pages",head.sha,manifest.sha)+
         (mode==="restore"?form(mode,head.sha,"Khôi phục bản nền Workspace"):
           "<p>Thử đổi tiêu đề, mô tả sản phẩm, ảnh và mô tả danh mục.</p>"+form(mode,head.sha,"Xuất bản dữ liệu thử Workspace"))};

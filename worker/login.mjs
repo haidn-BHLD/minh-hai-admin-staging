@@ -1,5 +1,5 @@
 // No interpolated GitHub responses, OAuth codes, tokens or query strings in HTML.
-export function loginScreen(verified=false,enabled=false,body='') {
+export function loginScreen(verified=false,enabled=false,body='',workspace=false) {
   const action=verified?'logout':'login';
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,6 +12,7 @@ export function loginScreen(verified=false,enabled=false,body='') {
 <p class="repo">haidn-BHLD/minh-hai-admin-staging</p>
 ${verified?'<p>Nội dung · Đọc và ghi<br>Actions và Metadata · Chỉ đọc</p>':''}
 ${verified&&enabled?'<section class="publish">'+body+(body.includes('href="/admin/publish"')?'':'<a href="/admin/publish">Xem trước và kiểm tra xuất bản</a>')+'</section>':''}
+${verified&&workspace?'<p><a href="/admin/workspace/">Mở Workspace · Sản phẩm và danh mục</a></p>':''}
 <form method="post" action="/auth/${action}"><button>${verified?'Đăng xuất':'Đăng nhập GitHub'}</button></form>
 ${verified?'<a href="/api/session">Xem thông tin xác minh phiên</a>':''}
 </section><footer>${enabled?'Chỉ dùng dữ liệu mẫu. Không kết nối website chính thức.':'Chức năng xuất bản đang khóa.'}</footer></main></body></html>`;

@@ -39,14 +39,17 @@ export function githubWorkspace(access,trusted){
   async function headDetails(){
     const {repository:r}=await graph(`query WorkspaceRefs {
       repository(owner:"haidn-BHLD",name:"minh-hai-admin-staging"){
-        gate:ref(qualifiedName:"refs/heads/staging"){target{oid}}
-        content:ref(qualifiedName:"refs/heads/content-workspace"){target{oid ... on Commit {parents(first:1){totalCount nodes{oid}}}}}
+        gate:ref(qualifiedName:"refs/heads/staging"){target{oid ... on Commit {tree{oid}}}}
+        content:ref(qualifiedName:"refs/heads/content-workspace"){target{oid ... on Commit {tree{oid} parents(first:1){totalCount nodes{oid}}}}}
       }
     }`);
     const c=r?.content?.target;
     check(r?.gate?.target?.oid===trusted&&isSHA(c?.oid),"Nhánh hoặc SHA của Security Gate đã đổi.");
     check(c.oid===trusted||c.parents?.totalCount===1,"Lịch sử ứng viên không hợp lệ.");
-    return {sha:c.oid,parent:c.parents?.nodes?.[0]?.oid};
+    const gateTree=r.gate.target.tree?.oid;
+    const contentTree=c.tree?.oid;
+    check(isSHA(gateTree)&&isSHA(contentTree),"Cây Git chưa xác minh.");
+    return {sha:c.oid,parent:c.parents?.nodes?.[0]?.oid,baseline:contentTree===gateTree};
   }
   async function history(sha){
     check(isSHA(sha),"SHA không hợp lệ.");

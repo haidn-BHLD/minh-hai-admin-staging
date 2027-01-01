@@ -1,0 +1,67 @@
+import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
+import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
+import {check,maxJSON,validateSnapshot} from "../lib/snapshot.mjs";
+
+const maxBody=2*maxJSON+2048;
+const files=["products","categories"];
+const sha=value=>typeof value==="string"&&/^[a-f0-9]{40}$/.test(value);
+const data=(object,status=200)=>({data:object,status});
+async function readRequest(req){
+  const length=Number(req.headers.get("content-length"));
+  check(req.headers.get("content-type")?.split(";")[0]==="application/json"&&Number.isSafeInteger(length)&&length>0&&length<=maxBody,
+    "Bản nháp vượt giới hạn hoặc định dạng không đúng.");
+  const reader=req.body?.getReader();
+  check(reader,"Thiếu dữ liệu bản nháp.");
+  let size=0;
+  const decoder=new TextDecoder("utf-8",{fatal:true});
+  const parts=[];
+  try {
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.length;
+      check(size<=maxBody,"Bản nháp vượt giới hạn.");
+      parts.push(decoder.decode(value,{stream:true}));
+    }
+    parts.push(decoder.decode());
+  } finally {await reader.cancel();}
+  const draft=JSON.parse(parts.join(""));
+  check(draft&&Object.keys(draft).length===3&&sha(draft.base)&&files.every(f=>Array.isArray(draft[f])),
+    "Cần đủ SHA gốc, sản phẩm và danh mục.");
+  return draft;
+}
+
+export async function catalogRequest(req,env,access,active,claim){
+  const path=new URL(req.url).pathname;
+  try {
+    const draft=req.method==="POST"?await readRequest(req):null;
+    const branch=githubWorkspace(access,env.WORKSPACE_GATE_SHA);
+    const head=await branch.readHead();
+    if(draft&&draft.base!==head)throw new PublicationConflict();
+    const [manifest,run]=await Promise.all([branch.served(),branch.history(head)]);
+    if(head!==manifest.sha||run?.conclusion!=="success")
+      return data({message:"Đang chờ bản triển khai hiện tại. Mở trang trạng thái để kiểm tra."},409);
+    const current=await branch.readSnapshot(head);
+    const previous=await validateSnapshot(current);
+    if(!draft){
+      const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
+      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media});
+    }
+    const edits=new Map(files.map(kind=>["data/"+kind+".json",workspaceJSON({[kind]:draft[kind]})]));
+    if(path.endsWith("/check")){
+      const staged=new Map([...current,...edits]);
+      await validateSnapshot(staged,previous);
+      return data({base:head,products:draft.products.length,categories:draft.categories.length,valid:true});
+    }
+    if(!await claim())return data({message:"Vui lòng đợi một phút giữa các thao tác ghi."},429);
+    const readSnapshot=branch.readSnapshot;
+    branch.readSnapshot=revision=>revision===head?current:readSnapshot(revision);
+    const result=await publishWorkspace(branch,{base:head,edits,active});
+    return data(result,202);
+  } catch(error){
+    if(error instanceof PublicationConflict)return data({message:"SHA gốc đã thay đổi. Bản nháp vẫn được giữ."},409);
+    if(error instanceof GitHubUnavailable)return data({message:"GitHub hoặc Pages chưa phản hồi. Kiểm tra trạng thái trước khi thử lại."},503);
+    if(error instanceof SyntaxError)return data({message:"Định dạng bản nháp không hợp lệ."},422);
+    return data({message:"Bản nháp chưa đạt kiểm tra dữ liệu hoặc không có thay đổi."},422);
+  }
+}

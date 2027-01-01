@@ -20,3 +20,8 @@ GITHUB_CLIENT_ID = "Iv23licg0xF1JRpXT4Hz"
 PUBLISH_MODE = "workspace-v1"
 
 WORKSPACE_GATE_SHA = "8bc64d139b2e087bc91c061709b7e5b5e86e3fd3"
+
+[assets]
+directory = "./workspace-assets"
+binding = "ASSETS"
+run_worker_first = true

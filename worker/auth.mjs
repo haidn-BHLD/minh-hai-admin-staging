@@ -1,3 +1,4 @@
+import {catalogRequest} from "./workspace-catalog.mjs";
 import {workspacePublishing} from "./workspace-publish.mjs";
 import {publishing} from './publish.mjs';
 import {revoke} from './revoke.mjs';
@@ -104,21 +105,27 @@ export async function handle(req,env) {
   const path=u.pathname;
   const publishRoute=publishingEnabled && ((path==='/admin/publish' && req.method==='GET') ||
     (path==='/api/publish' && req.method==='POST'));
+  const catalogRoute=publishingEnabled && workspaceMode && ((path==="/api/workspace/catalog"&&req.method==="GET")||
+    (["/api/workspace/catalog/check","/api/workspace/catalog/publish"].includes(path)&&req.method==="POST"));
+  const workspaceAsset=publishingEnabled&&workspaceMode&&req.method==="GET"&&[
+    "/admin/workspace/","/admin/workspace/workspace.css","/admin/workspace/workspace.js",
+    "/admin/workspace/media-picker.css","/admin/workspace/media-picker.js","/catalog-model.mjs","/foundation.js"
+  ].includes(path);
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
-  if ((publishRoute && read(req,sid)) || (path==='/auth/login' && req.method==='POST') ||
+  if (((publishRoute||catalogRoute) && read(req,sid)) || (path==='/auth/login' && req.method==='POST') ||
       (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
       ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid))) {
     // Hard cap before allocating random per-login objects or calling GitHub.
-    const cap=publishRoute?10:path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
+    const cap=publishRoute||catalogRoute?10:path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
     const allowed=await at('MH_LIMIT_STORE',()=>env.SESSIONS.getByName('limit:'+path).allow(cap));
     if(!allowed) return reply(429,'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',{'Retry-After':'60'});
   }
   const ref=async (kind,value)=>env.SESSIONS.getByName(kind+':'+await hash(value));
   const redirect_uri=callback;
   const client_id=env.GITHUB_CLIENT_ID;
-  const screen=(verified,body='',status=200)=>reply(status,loginScreen(verified,publishingEnabled,body),{
+  const screen=(verified,body='',status=200)=>reply(status,loginScreen(verified,publishingEnabled,body,workspaceMode),{
     'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin'
   });
   if(req.method==='POST' && path==='/auth/login') {
@@ -174,7 +181,9 @@ export async function handle(req,env) {
       :reply(303,null,{Location:u.origin+'/admin/'+(result==='revoked'?'?logout=ok':'')});
     return cookie(cookie(done,sid,'',0),flow,'',0);
   }
-  if(publishRoute || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
+  // Static source is public and contains no data. Protect the Workspace HTML and all data APIs.
+  if(workspaceAsset&&path!=="/admin/workspace/")return assetResponse(req,env);
+  if(publishRoute || catalogRoute || workspaceAsset || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
     const session=id && await at('MH_SESSION_READ',async()=> (await ref('session',id)).current());
     if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
     const store=await ref('session',id);
@@ -187,6 +196,12 @@ export async function handle(req,env) {
     }
     const active=async()=>Date.now()<session.until && (await store.current())?.access===session.access;
     if(!await active()) return cookie(reply(401,'Phiên không còn hiệu lực.'),sid,'',0);
+    if(workspaceAsset)return assetResponse(req,env);
+    if(catalogRoute){
+      const claim=()=>env.SESSIONS.getByName("limit:content-staging-write").allow(1);
+      const result=await catalogRequest(req,env,session.access,active,claim);
+      return Response.json(result.data,{status:result.status,headers:secure});
+    }
     if(publishRoute) {
       const claim=()=>env.SESSIONS.getByName('limit:content-staging-write').allow(1);
       const result=workspaceMode ? await workspacePublishing(req,env,session.access,active,claim)
@@ -201,6 +216,15 @@ export async function handle(req,env) {
       checkedAt:new Date().toISOString(),expiresAt:new Date(session.until).toISOString(),publishing:configured&&publishingEnabled},{headers:secure});
   }
   return reply(404,'Không có chức năng này.');
+}
+
+async function assetResponse(req,env){
+  if(!env.ASSETS)return reply(503,"Workspace chưa sẵn sàng.");
+  const page=await env.ASSETS.fetch(req);
+  const headers=new Headers(page.headers);
+  for(const [key,value] of Object.entries(secure))headers.set(key,value);
+  headers.set("Content-Security-Policy",secure["Content-Security-Policy"]+"; script-src 'self'; img-src https://haidn-bhld.github.io; connect-src 'self'");
+  return new Response(page.body,{status:page.status,headers});
 }
 
 export async function safeHandle(request,env) {

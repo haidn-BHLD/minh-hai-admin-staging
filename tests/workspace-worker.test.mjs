@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
+import {catalogRequest} from "../worker/workspace-catalog.mjs";
 import {workspacePublishing} from "../worker/workspace-publish.mjs";
 import {sampleCatalog} from "./catalog-sample.mjs";
 import {image} from "../worker/fixtures.mjs";
@@ -29,14 +30,14 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
     if(u.hostname==="haidn-bhld.github.io"){
       if(options.headers.Authorization) errors++;
       const html="<code>"+served+"</code>";
-      if(p.endsWith("version.json"))return Response.json({environment:"staging",mode:"workspace-v1",trusted_sha:trusted,sha:served,
+      if(p.endsWith("version.json"))return Response.json({environment:"staging",mode:"workspace-v1",trusted_sha:trusted,sha:served,media:{"assets/products/sample.png":"mock","assets/products/poster.jpg":"mock"},
         html_sha256:createHash("sha256").update(html).digest("hex")});
       return new Response(html);
     }
     if(u.hostname!=="api.github.com"||options.headers.Authorization!=="Bearer test-fixture")errors++;
     if(p==="/graphql"){
-      if(!body.variables.input)return Response.json({data:{repository:{gate:{target:{oid:trusted}},
-        content:{target:{oid:head,parents:{totalCount:1,nodes:[{oid:old}]}}}}}});
+      if(!body.variables.input)return Response.json({data:{repository:{gate:{target:{oid:trusted,tree:{oid:trusted}}},
+        content:{target:{oid:head,tree:{oid:head===restored?trusted:head},parents:{totalCount:1,nodes:[{oid:old}]}}}}}});
       const input=body.variables.input;
       assert.deepEqual(input.branch,{repositoryNameWithOwner:"haidn-BHLD/minh-hai-admin-staging",branchName:"content-workspace"});
       assert.equal(input.expectedHeadOid,head);
@@ -92,6 +93,17 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.doesNotMatch((await ui()).html,/Khôi phục bản nền/);
   served=changed;
   assert.match((await ui()).html,/Khôi phục bản nền/);
+  const catalog=await catalogRequest(new Request("https://staging.invalid/api/workspace/catalog"),{WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
+  assert.equal(catalog.status,200);
+  assert.equal(catalog.data.base,changed);
+  assert.equal(catalog.data.products.length,1);
+  assert.equal(catalog.data.media.length,2);
+  const post=async draft=>catalogRequest(new Request("https://staging.invalid/api/workspace/catalog/check",{method:"POST",
+    headers:{"Content-Type":"application/json","Content-Length":String(Buffer.byteLength(JSON.stringify(draft)))},
+    body:JSON.stringify(draft)}),{WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
+  assert.equal((await post({base:trusted,products,categories})).status,409);
+  assert.equal((await post({base:changed,products,categories})).data.valid,true);
+  assert.equal((await post({base:changed,products,categories:[]})).status,422);
   const count=calls;
   assert.equal((await ui("restore",changed)).status,202);
   assert.ok(calls-count<39);
@@ -99,4 +111,18 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.match((await ui()).html,/Xuất bản dữ liệu thử/);
   assert.equal(commits,2);assert.equal(errors,0);
   assert.deepEqual(JSON.parse(snapshots.get(restored).get("data/site.json")),JSON.parse(base.get("data/site.json")));
+});
+
+test("staging catalog and Workspace HTML reject anonymous and cross-origin requests",async()=>{
+  const {safeHandle}=await import("../worker/auth.mjs");
+  const origin="https://minh-hai-admin-staging.haidn-8f7.workers.dev";
+  const env={AUTH_ORIGIN:origin,GITHUB_APP_ID:"6484450",GITHUB_CLIENT_ID:"Iv23licg0xF1JRpXT4Hz",
+    GITHUB_CLIENT_SECRET:"fake-local-secret",SESSIONS:{},PUBLISH_MODE:"workspace-v1",WORKSPACE_GATE_SHA:"a".repeat(40)};
+  for(const path of ["/api/workspace/catalog","/admin/workspace/"])
+    assert.equal((await safeHandle(new Request(origin+path),env)).status,401);
+  const endpoint=origin+"/api/workspace/catalog/publish";
+  for(const [requestOrigin,expected] of [[origin,401],["https://invalid.example",403]]){
+    const request=new Request(endpoint,{method:"POST",headers:{Origin:requestOrigin,"Sec-Fetch-Site":"same-origin"}});
+    assert.equal((await safeHandle(request,env)).status,expected);
+  }
 });

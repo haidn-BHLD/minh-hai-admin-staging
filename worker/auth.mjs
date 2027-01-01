@@ -1,3 +1,4 @@
+import {publishing} from './publish.mjs';
 import {revoke} from './revoke.mjs';
 import {loginScreen,css} from './login.mjs';
 // Staging only. Browser receives an opaque handle; GitHub credentials stay server-side.
@@ -85,11 +86,12 @@ export async function handle(req,env) {
   if (u.origin!==env.AUTH_ORIGIN ||
       !/^https:\/\/minh-hai-admin-staging\.[a-z0-9-]+\.workers\.dev$/.test(u.origin))
     return reply(403,'Sai địa chỉ dịch vụ.');
+  const publishingEnabled=env.PUBLISH_MODE==='fixture-v1' && env.GITHUB_APP_ID==='6484450' && env.GITHUB_CLIENT_ID==='Iv23licg0xF1JRpXT4Hz';
   const configured=Boolean(env.SESSIONS && env.GITHUB_CLIENT_SECRET &&
     env.GITHUB_CLIENT_ID && /^\d+$/.test(env.GITHUB_APP_ID));
   if(req.method==='GET' && u.pathname==='/health'){
     return Response.json({environment:'staging',repository_id:repoID,callback,
-      publishing:false,auth:configured?'configured_unverified':'not_configured'},{headers:secure});
+      publishing:configured&&publishingEnabled,auth:configured?'configured_unverified':'not_configured'},{headers:secure});
   }
   if(req.method==='GET' && u.pathname==='/admin/access.css') return reply(200,css,{'Content-Type':'text/css; charset=utf-8'});
   if(!configured){
@@ -98,21 +100,23 @@ export async function handle(req,env) {
     return reply(503,'Chưa cấu hình GitHub App.');
   }
   const path=u.pathname;
+  const publishRoute=publishingEnabled && ((path==='/admin/publish' && req.method==='GET') ||
+    (path==='/api/publish' && req.method==='POST'));
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
-  if ((path==='/auth/login' && req.method==='POST') ||
+  if ((publishRoute && read(req,sid)) || (path==='/auth/login' && req.method==='POST') ||
       (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
       ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid))) {
     // Hard cap before allocating random per-login objects or calling GitHub.
-    const cap=path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
+    const cap=publishRoute?10:path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
     const allowed=await at('MH_LIMIT_STORE',()=>env.SESSIONS.getByName('limit:'+path).allow(cap));
     if(!allowed) return reply(429,'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',{'Retry-After':'60'});
   }
   const ref=async (kind,value)=>env.SESSIONS.getByName(kind+':'+await hash(value));
   const redirect_uri=callback;
   const client_id=env.GITHUB_CLIENT_ID;
-  const screen=verified=>reply(200,loginScreen(verified),{
+  const screen=(verified,body='',status=200)=>reply(status,loginScreen(verified,publishingEnabled,body),{
     'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin'
   });
   if(req.method==='POST' && path==='/auth/login') {
@@ -168,7 +172,7 @@ export async function handle(req,env) {
       :reply(303,null,{Location:u.origin+'/admin/'+(result==='revoked'?'?logout=ok':'')});
     return cookie(cookie(done,sid,'',0),flow,'',0);
   }
-  if(req.method==='GET' && (path==='/api/session' || path==='/admin/')) {
+  if(publishRoute || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
     const session=id && await at('MH_SESSION_READ',async()=> (await ref('session',id)).current());
     if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
     const store=await ref('session',id);
@@ -181,10 +185,15 @@ export async function handle(req,env) {
     }
     const active=async()=>Date.now()<session.until && (await store.current())?.access===session.access;
     if(!await active()) return cookie(reply(401,'Phiên không còn hiệu lực.'),sid,'',0);
+    if(publishRoute) {
+      const claim=()=>env.SESSIONS.getByName('limit:content-staging-write').allow(1);
+      const result=await publishing(req,session.access,active,claim);
+      return screen(true,result.html,result.status);
+    }
     if(path==='/admin/') return screen(true);
     return Response.json({environment:'staging',appID:Number(env.GITHUB_APP_ID),repository,
       repositoryID:repoID,repositoryCount:1,access:'selected',userID,permissions:{contents:'write',actions:'read',metadata:'read'},
-      checkedAt:new Date().toISOString(),expiresAt:new Date(session.until).toISOString(),publishing:false},{headers:secure});
+      checkedAt:new Date().toISOString(),expiresAt:new Date(session.until).toISOString(),publishing:configured&&publishingEnabled},{headers:secure});
   }
   return reply(404,'Không có chức năng này.');
 }

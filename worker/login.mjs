@@ -1,5 +1,5 @@
 // No interpolated GitHub responses, OAuth codes, tokens or query strings in HTML.
-export function loginScreen(verified=false) {
+export function loginScreen(verified=false,enabled=false,body='') {
   const action=verified?'logout':'login';
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,9 +11,10 @@ export function loginScreen(verified=false) {
 <p>${verified?'GitHub đã xác nhận tài khoản haidn-BHLD. Ứng dụng có quyền trên đúng một kho thử nghiệm. Phiên có thời hạn tối đa 15 phút.':'Sử dụng tài khoản GitHub của chủ sở hữu để xác minh quyền truy cập kho thử nghiệm.'}</p>
 <p class="repo">haidn-BHLD/minh-hai-admin-staging</p>
 ${verified?'<p>Nội dung · Đọc và ghi<br>Actions và Metadata · Chỉ đọc</p>':''}
+${verified&&enabled?'<section class="publish">'+body+(body.includes('href="/admin/publish"')?'':'<a href="/admin/publish">Xem trước và kiểm tra xuất bản</a>')+'</section>':''}
 <form method="post" action="/auth/${action}"><button>${verified?'Đăng xuất':'Đăng nhập GitHub'}</button></form>
 ${verified?'<a href="/api/session">Xem thông tin xác minh phiên</a>':''}
-</section><footer>Chức năng xuất bản đang khóa.</footer></main></body></html>`;
+</section><footer>${enabled?'Chỉ dùng dữ liệu mẫu. Không kết nối website chính thức.':'Chức năng xuất bản đang khóa.'}</footer></main></body></html>`;
 }
 export const css=`
 *{box-sizing:border-box}body{margin:0;background:#f0f3f7;color:#19375f;display:grid;place-items:center;min-height:100svh;font:16px/1.6 system-ui,sans-serif;padding:16px}
@@ -23,4 +24,6 @@ h1{margin:8px 0 10px;font-size:clamp(1.6rem,5vw,2rem);line-height:1.24}small{fon
 .repo{background:#f0f3f7;padding:12px;border-left:4px solid #ec8244;font-size:.94rem}
 button{width:100%;font:inherit;font-weight:700;color:white;background:#21446c;padding:12px;border:0;border-radius:7px;cursor:pointer}button:hover{background:#19375f}
 a{display:inline-block;margin-top:12px;color:#21446c}a:focus-visible,button:focus-visible{outline:3px solid #c3500a;outline-offset:3px}
-footer{color:#496382;border-top:1px solid #dce3ec;font-size:.9rem}`;
+.publish{padding:16px 0;margin-bottom:20px;border-block:1px solid #dce3ec}
+.publish button{background:#98400f}.publish a{margin-right:8px}
+h2{font-size:1.15rem;margin:0}code{font-size:.9rem}footer{color:#496382;border-top:1px solid #dce3ec;font-size:.9rem}`;

@@ -658,11 +658,15 @@
       return controls;
     }
 
-    function list() {
+    let treeQuery="";
+    const matchName=value=>String(value||"").toLocaleLowerCase("vi").normalize("NFD")
+      .replace(/\p{Diacritic}/gu,"").replaceAll("đ","d");
+    function list(query=treeQuery) {
       const list = element("ol", "", "mh-studio-list");
       list.setAttribute("aria-label", "Cấu trúc trang");
       for (const row of rows) {
-        if (row.group && !expanded.has(row.group.key)) continue;
+        if (query&&!matchName(row.name+" "+row.definition.label).includes(query))continue;
+        if (!query&&row.group&&!expanded.has(row.group.key))continue;
         const item = element("li");
         item.style.setProperty("--depth", row.depth);
         const choice = action("", () => {
@@ -707,6 +711,7 @@
         item.addEventListener("dragend", () => { dragged = null; });
         list.append(item);
       }
+      if(!list.childElementCount&&query)list.append(element("li","Không tìm thấy khối phù hợp."));
       return list;
     }
 
@@ -719,14 +724,24 @@
       status.setAttribute("role", "status");
       const scroll = treeHost.querySelector(".mh-studio-list")?.scrollTop || 0;
       container.replaceChildren();
-      treeHost.replaceChildren(picker(), rows.length ? list() : hint("Thêm khối đầu tiên để bắt đầu."));
+      const search=element("input");
+      search.type="search";
+      search.placeholder="Tìm khối trên trang";
+      search.setAttribute("aria-label","Tìm khối trên trang");
+      search.value=treeQuery;
+      search.disabled=!rows.length;
+      search.oninput=()=>{
+        treeQuery=matchName(search.value.trim());
+        treeHost.querySelector(".mh-studio-list")?.replaceWith(list());
+      };
+      treeHost.replaceChildren(picker(),search, rows.length ? list() : hint("Thêm khối đầu tiên để bắt đầu."));
       container.append(status);
       if (current) {
         container.append(settings(current));
         const tree = treeHost.querySelector(".mh-studio-list");
         tree.scrollTop = scroll;
         const row = tree.querySelector("[data-studio-open=true]");
-        if (row.offsetTop < tree.scrollTop || row.offsetTop + row.offsetHeight > tree.scrollTop + tree.clientHeight) {
+        if (row&&(row.offsetTop < tree.scrollTop || row.offsetTop + row.offsetHeight > tree.scrollTop + tree.clientHeight)) {
           tree.scrollTop = row.offsetTop - tree.clientHeight / 2;
         }
       }

@@ -17,8 +17,14 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
     "assets/products/sample.png":Buffer.from(image,"base64"),
     "assets/products/poster.jpg":readFileSync(new URL("./fixtures/workspace.jpg",import.meta.url))
   }));
+  // Every one of these images is still referenced. A catalog edit must not
+  // download their bytes, and the candidate must keep every reference.
+  const original=JSON.parse(base.get("data/site.json"));
+  original.about.images=Array.from({length:24},(_,i)=>({image:"assets/products/in-use-"+i+".png",alt:"Ảnh "+i}));
+  for(const item of original.about.images) base.set(item.image,Buffer.from(image,"base64"));
+  base.set("data/site.json",Buffer.from(JSON.stringify(original)));
   const snapshots=new Map([[trusted,base]]);
-  let head=trusted, served=trusted, commits=0, calls=0, errors=0, dispatch=true, old;
+  let head=trusted, served=trusted, commits=0, calls=0, errors=0, mediaReads=0, dispatch=true, old;
   const runs=new Set([trusted]);
   const blobs=new Map();
   const blobID=bytes=>createHash("sha1").update(bytes).digest("hex");
@@ -62,6 +68,7 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
     }
     if(p.includes("/git/blobs/")){
       const sha=p.split("/").at(-1);
+      if(sha===blobID(Buffer.from(image,"base64"))||sha===blobID(base.get("assets/products/poster.jpg")))mediaReads++;
       const content=blobs.get(sha).toString("base64");
       return Response.json({sha,encoding:"base64",content});
     }
@@ -97,7 +104,8 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.equal(catalog.status,200);
   assert.equal(catalog.data.base,changed);
   assert.equal(catalog.data.products.length,1);
-  assert.equal(catalog.data.media.length,2);
+  assert.equal(catalog.data.site.about.images.length,24);
+  assert.equal(mediaReads,0);
   const post=async draft=>catalogRequest(new Request("https://staging.invalid/api/workspace/catalog/check",{method:"POST",
     headers:{"Content-Type":"application/json","Content-Length":String(Buffer.byteLength(JSON.stringify(draft)))},
     body:JSON.stringify(draft)}),{WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
@@ -125,12 +133,20 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.deepEqual(mediaCheck.data.paths.sort(),["data/site.json","data/products.json","data/categories.json",pngPath].sort());
   assert.equal((await validateSiteDraft({...combined,media:[{...png,extension:"jpg"}]})).status,422);
   assert.equal((await validateSiteDraft({...combined,site:siteDraft})).status,422);
+  assert.equal((await validateSiteDraft({base:changed,site:siteDraft,removeMedia:["data/site.json"]})).status,422);
+  const roleProtected=await validateSiteDraft({base:changed,site:siteDraft,removeMedia:["assets/products/poster.jpg"]});
+  assert.equal(roleProtected.status,422);
+  assert.match(roleProtected.data.message,/vẫn đang được sử dụng/);
+  const badLink={...siteDraft,hero:{...siteDraft.hero,primary_cta_url:"/san-pham/khong-ton-tai/"}};
+  const rejectedLink=await validateSiteDraft({base:changed,site:badLink});
+  assert.equal(rejectedLink.status,422);
+  assert.match(rejectedLink.data.message,/Liên kết nội bộ cần sửa/);
   const count=calls;
   assert.equal((await ui("restore",changed)).status,202);
   assert.ok(calls-count<39);
   served=restored;
   assert.match((await ui()).html,/Xuất bản dữ liệu thử/);
-  assert.equal(commits,2);assert.equal(errors,0);
+  assert.equal(commits,2);assert.equal(errors,0);assert.equal(mediaReads,0);
   assert.deepEqual(JSON.parse(snapshots.get(restored).get("data/site.json")),JSON.parse(base.get("data/site.json")));
 });
 
@@ -141,6 +157,10 @@ test("staging catalog and Workspace HTML reject anonymous and cross-origin reque
     GITHUB_CLIENT_SECRET:"fake-local-secret",SESSIONS:{},PUBLISH_MODE:"workspace-v1",WORKSPACE_GATE_SHA:"a".repeat(40)};
   for(const path of ["/api/workspace/catalog","/admin/workspace/","/api/workspace/site","/preview-design/"])
     assert.equal((await safeHandle(new Request(origin+path),env)).status,401);
+  const picture=await safeHandle(new Request(origin+"/data/assets/company/banner.webp"),env);
+  assert.equal(picture.status,302);
+  assert.equal(picture.headers.get("location"),"https://haidn-bhld.github.io/minh-hai-admin-staging/data/assets/company/banner.webp");
+  assert.equal((await safeHandle(new Request(origin+"/data/site.json"),env)).status,404);
   const endpoint=origin+"/api/workspace/catalog/publish";
   for(const [requestOrigin,expected] of [[origin,401],["https://invalid.example",403]]){
     const request=new Request(endpoint,{method:"POST",headers:{Origin:requestOrigin,"Sec-Fetch-Site":"same-origin"}});
@@ -154,4 +174,20 @@ test("catalog publication preserves unchanged blobs despite key order and JSON f
   const draft={products:[{description:"Mới",id:"p"}],categories:[{name:"Danh mục",id:"c"}]};
   assert.deepEqual([...catalogEdits(draft,previous).keys()],["data/products.json"]);
   assert.equal(catalogEdits(previous,previous).size,0);
+});
+
+test("named catalog drafts preserve concurrent changes and reject overlaps",async()=>{
+  const {reconcileCatalog}=await import("../workspace-assets/catalog-model.mjs");
+  const base=sampleCatalog();
+  const draft=structuredClone(base);
+  const live=structuredClone(base);
+  draft.products[0].description="Mô tả trong nháp";
+  live.categories[0].name="Danh mục vừa đổi trên website";
+  const clear=reconcileCatalog(base,draft,live);
+  assert.equal(clear.catalog.products[0].description,"Mô tả trong nháp");
+  assert.equal(clear.catalog.categories[0].name,"Danh mục vừa đổi trên website");
+  live.products[0].description="Sửa từ người khác";
+  const conflict=reconcileCatalog(base,draft,live);
+  assert.equal(conflict.catalog,null);
+  assert.equal(conflict.conflicts.length,1);
 });

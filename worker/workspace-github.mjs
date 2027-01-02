@@ -1,4 +1,4 @@
-import {allowedPath,fileLimit,maxTotal,check} from "../lib/snapshot.mjs";
+import {allowedPath,fileLimit,maxTotal,maxFiles,jsonPaths,check,VerifiedMedia} from "../lib/snapshot.mjs";
 import {PublicationConflict} from "../lib/publishing.mjs";
 
 const repo="haidn-BHLD/minh-hai-admin-staging";
@@ -7,10 +7,10 @@ const api="https://api.github.com";
 const repository=api+"/repos/"+repo;
 const pages="https://haidn-bhld.github.io/minh-hai-admin-staging/";
 const isSHA=value=>typeof value==="string"&&/^[0-9a-f]{40}$/.test(value);
-const limit=18;
 export class GitHubUnavailable extends Error {}
 
-export function githubWorkspace(access,trusted){
+export function githubWorkspace(access,trusted,historicalGate){
+  check(!historicalGate||isSHA(historicalGate),"SHA Gate lịch sử không hợp lệ.");
   check(isSHA(trusted),"Chưa ghim Security Gate.");
   const cache=new Map();
   let remaining=39; // Reserve subrequests for authentication and session Durable Objects.
@@ -51,23 +51,58 @@ export function githubWorkspace(access,trusted){
     check(isSHA(gateTree)&&isSHA(contentTree),"Cây Git chưa xác minh.");
     return {sha:c.oid,parent:c.parents?.nodes?.[0]?.oid,baseline:contentTree===gateTree};
   }
+  const historyCache=new Map();
   async function history(sha){
     check(isSHA(sha),"SHA không hợp lệ.");
-    const event=sha===trusted?"push":"repository_dispatch";
-    const data=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event="+event+"&per_page=40");
-    return data.workflow_runs.find(run=>run.event===event&&run.head_sha===trusted&&run.display_title==="Studio "+sha);
+    if(!historyCache.has(sha))historyCache.set(sha,(async()=>{
+      const event=sha===trusted?"push":"repository_dispatch";
+      const data=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event="+event+"&per_page=40");
+      return data.workflow_runs.find(run=>run.event===event&&run.head_sha===trusted&&run.display_title==="Studio "+sha);
+    })());
+    return historyCache.get(sha);
+  }
+
+  async function provedRevision(sha){
+    if((await history(sha))?.conclusion==="success")return true;
+    if(!historicalGate||historicalGate===trusted)return false;
+    const event=sha===historicalGate?"push":"repository_dispatch";
+    const runs=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event="+event+"&per_page=40");
+    return runs.workflow_runs.some(run=>run.event===event&&run.head_sha===historicalGate&&
+      run.display_title==="Studio "+sha&&run.conclusion==="success");
+  }
+  async function recentDeployments(){
+    const data=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event=repository_dispatch&per_page=25");
+    return data.workflow_runs.filter(run=>run.head_sha===trusted&&/^Studio [a-f0-9]{40}$/.test(run.display_title)&&
+      Number.isSafeInteger(run.id)).slice(0,12).map(run=>({
+        sha:run.display_title.slice(7),id:run.id,time:run.updated_at,status:run.status,conclusion:run.conclusion
+      }));
+  }
+
+  async function readBlob(row) {
+    if(!cache.has(row.sha))cache.set(row.sha,(async()=>{
+      const blob=await json(repository+"/git/blobs/"+row.sha);
+      check(blob.sha===row.sha&&blob.encoding==="base64"&&typeof blob.content==="string"&&
+        blob.content.length<=Math.ceil(row.size/3)*4+Math.ceil(row.size/40)+8,"Blob Git không hợp lệ.");
+      const contents=blob.content.replaceAll("\n","");
+      return typeof Uint8Array.fromBase64==="function"?Uint8Array.fromBase64(contents):
+        Uint8Array.from(atob(contents),character=>character.charCodeAt(0));
+    })());
+    const data=await cache.get(row.sha);
+    check(data.length===row.size,"Blob Git lệch kích thước.");
+    return data;
   }
   return {
-    headDetails,history,
+    headDetails,history,recentDeployments,
     async readHead(){return (await headDetails()).sha;},
     async readSnapshot(sha){
       check(isSHA(sha),"SHA không hợp lệ.");
+      check(await provedRevision(sha),"SHA chưa qua Security Gate đã ghim.");
       const commit=await json(repository+"/git/commits/"+sha);
       check(commit.sha===sha&&isSHA(commit.tree?.sha),"Cây Git không hợp lệ.");
       const tree=await json(repository+"/git/trees/"+commit.tree.sha+"?recursive=1");
       check(tree.sha===commit.tree.sha&&tree.truncated===false,"Danh sách Git không đầy đủ.");
       const rows=tree.tree.filter(entry=>allowedPath(entry.path));
-      check(rows.length<=limit,"Snapshot staging tối đa 18 tệp nội dung.");
+      check(rows.length<=maxFiles,"Bản nội dung vượt giới hạn số tệp đã kiểm tra.");
       let bytes=0;
       for(const row of rows){
         bytes+=row.size;
@@ -75,23 +110,17 @@ export function githubWorkspace(access,trusted){
           row.size<=fileLimit(row.path)&&bytes<=maxTotal&&isSHA(row.sha),"Tệp Git ngoài chính sách.");
       }
       const files=new Map();
-      for(let i=0;i<rows.length;i+=5)await Promise.all(rows.slice(i,i+5).map(async row=>{
-        if(!cache.has(row.sha))cache.set(row.sha,(async()=>{
-          const blob=await json(repository+"/git/blobs/"+row.sha);
-          check(blob.sha===row.sha&&blob.encoding==="base64"&&typeof blob.content==="string"&&
-            blob.content.length<=Math.ceil(row.size/3)*4+Math.ceil(row.size/40)+8,"Blob Git không hợp lệ.");
-          const data=Uint8Array.from(atob(blob.content.replaceAll("\n","")),x=>x.charCodeAt(0));
-          check(data.length===row.size,"Blob Git lệch kích thước.");
-          return data;
-        })());
-        files.set(row.path,await cache.get(row.sha));
+      for(const row of rows) if(!jsonPaths.includes(row.path)) {
+        files.set(row.path,new VerifiedMedia(row.path,row.sha,row.size,()=>readBlob(row)));
+      }
+      await Promise.all(rows.filter(row=>jsonPaths.includes(row.path)).map(async row=>{
+        files.set(row.path,await readBlob(row));
       }));
       return files;
     },
     async isDeployedAncestor(sha,base){
       if(!isSHA(sha)||!isSHA(base)||sha===base)return false;
-      const run=await history(sha);
-      if(run?.conclusion!=="success")return false;
+      if(!await provedRevision(sha))return false;
       const comparison=await json(repository+"/compare/"+sha+"..."+base+"?per_page=1");
       return comparison.merge_base_commit?.sha===sha&&comparison.status==="ahead";
     },

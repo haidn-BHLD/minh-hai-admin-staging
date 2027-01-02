@@ -399,7 +399,7 @@
           if (value && validField(block.type, key, value)) {
             const img = element("img", "", "mh-studio-thumb");
             img.alt = "Xem trước " + title.toLocaleLowerCase("vi");
-            img.src = new URL(value, new URL("../../", document.baseURI)).href;
+            img.src = window.MHMediaDraft?.imageURL(value) || new URL(value, new URL("../../", document.baseURI)).href;
             group.append(img);
           }
           const set = path => {
@@ -412,10 +412,41 @@
         } else {
           const input = element(type === "textarea" ? "textarea" : "input");
           input.value = value;
+          const transform=block.type==="map"&&["embed","href"].includes(key)||
+            block.type==="video"&&key==="src";
+          const canonical=()=>transform?window.MHStudio.mediaInputValue(block.type,key,input.value):input.value;
+          function addChoices(items,caption) {
+            if(!items.length)return;
+            const pick=select([["",caption],...items],value);
+            pick.onchange=()=>{
+              if(!pick.value)return;
+              input.value=pick.value;
+              input.dispatchEvent(new Event("change"));
+            };
+            group.append(label(caption,pick));
+          }
+          if(block.type==="video"&&key==="captions"){
+            addChoices((window.MHWorkspaceSnapshot?.captions||[]).map(path=>[path,path.split("/").at(-1)]),"Chọn phụ đề đã lưu");
+          }
+          if(block.type==="video"&&key==="src"){
+            const sources=new Map();
+            function scan(node){
+              if(!node||typeof node!=="object")return;
+              if(node.type==="video"){
+                const url=window.MHStudio.mediaInputValue("video","src",node.props?.src);
+                if(url)sources.set(url,node.props?.title||new URL(url).pathname.split("/").at(-1));
+              }
+              Object.values(node).forEach(scan);
+            }
+            scan(window.MHWorkspaceSnapshot?.site?.layout);
+            scan(state);
+            addChoices([...sources],"Chọn video đã dùng");
+          }
           const error = element("small", "Đường dẫn chưa hợp lệ, thay đổi chưa được áp dụng.", "mh-studio-error");
           error.setAttribute("role", "alert");
           const validate = () => {
-            const valid = validField(block.type, key, input.value);
+            const value=canonical();
+            const valid = value!==null&&validField(block.type,key,value);
             error.hidden = valid;
             input.setAttribute("aria-invalid", String(!valid));
             return valid;
@@ -433,8 +464,11 @@
           }
           const live = ["text","title","description","alt","caption"].includes(key);
           function applyInput(typing) {
-            if (!validate() || input.value === (block.props[key] ?? inherited?.props[key] ?? "")) return;
-            block.props[key] = input.value;
+            if (!validate())return;
+            const next=canonical();
+            if(next===(block.props[key]??inherited?.props[key]??""))return;
+            block.props[key]=next;
+            if(transform)input.value=next;
             reset.hidden = !inherited;
             const name = treeHost.querySelector("[data-studio-open=true] span");
             if (name && !row.source.name && (key === "title" || key === "text"))
@@ -624,11 +658,15 @@
       return controls;
     }
 
-    function list() {
+    let treeQuery="";
+    const matchName=value=>String(value||"").toLocaleLowerCase("vi").normalize("NFD")
+      .replace(/\p{Diacritic}/gu,"").replaceAll("đ","d");
+    function list(query=treeQuery) {
       const list = element("ol", "", "mh-studio-list");
       list.setAttribute("aria-label", "Cấu trúc trang");
       for (const row of rows) {
-        if (row.group && !expanded.has(row.group.key)) continue;
+        if (query&&!matchName(row.name+" "+row.definition.label).includes(query))continue;
+        if (!query&&row.group&&!expanded.has(row.group.key))continue;
         const item = element("li");
         item.style.setProperty("--depth", row.depth);
         const choice = action("", () => {
@@ -673,6 +711,7 @@
         item.addEventListener("dragend", () => { dragged = null; });
         list.append(item);
       }
+      if(!list.childElementCount&&query)list.append(element("li","Không tìm thấy khối phù hợp."));
       return list;
     }
 
@@ -685,14 +724,24 @@
       status.setAttribute("role", "status");
       const scroll = treeHost.querySelector(".mh-studio-list")?.scrollTop || 0;
       container.replaceChildren();
-      treeHost.replaceChildren(picker(), rows.length ? list() : hint("Thêm khối đầu tiên để bắt đầu."));
+      const search=element("input");
+      search.type="search";
+      search.placeholder="Tìm khối trên trang";
+      search.setAttribute("aria-label","Tìm khối trên trang");
+      search.value=treeQuery;
+      search.disabled=!rows.length;
+      search.oninput=()=>{
+        treeQuery=matchName(search.value.trim());
+        treeHost.querySelector(".mh-studio-list")?.replaceWith(list());
+      };
+      treeHost.replaceChildren(picker(),search, rows.length ? list() : hint("Thêm khối đầu tiên để bắt đầu."));
       container.append(status);
       if (current) {
         container.append(settings(current));
         const tree = treeHost.querySelector(".mh-studio-list");
         tree.scrollTop = scroll;
         const row = tree.querySelector("[data-studio-open=true]");
-        if (row.offsetTop < tree.scrollTop || row.offsetTop + row.offsetHeight > tree.scrollTop + tree.clientHeight) {
+        if (row&&(row.offsetTop < tree.scrollTop || row.offsetTop + row.offsetHeight > tree.scrollTop + tree.clientHeight)) {
           tree.scrollTop = row.offsetTop - tree.clientHeight / 2;
         }
       }

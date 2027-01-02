@@ -36,8 +36,16 @@ function html(result,head,live){
   return "<h2>"+result+"</h2><p>SHA trên GitHub<br><code>"+head+
     "</code></p><p>SHA đang phục vụ<br><code>"+live+"</code></p>";
 }
+export async function workspaceRecovery(env,access) {
+  const branch=githubWorkspace(access,env.WORKSPACE_GATE_SHA,env.WORKSPACE_PREVIOUS_GATE_SHA);
+  const [head,manifest,history]=await Promise.all([branch.headDetails(),branch.served(),branch.recentDeployments()]);
+  const active=history.find(entry=>entry.sha===head.sha);
+  return {head:head.sha,serving:manifest.sha,history,
+    state:head.sha===manifest.sha?"live":active?.conclusion==="failure"?"failed":active?.status||"missing"};
+}
+
 export async function workspacePublishing(req,env,access,active,claim){
-  const branch=githubWorkspace(access,env.WORKSPACE_GATE_SHA);
+  const branch=githubWorkspace(access,env.WORKSPACE_GATE_SHA,env.WORKSPACE_PREVIOUS_GATE_SHA);
   try{
     const write=req.method==="POST";
     let input;

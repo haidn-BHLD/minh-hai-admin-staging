@@ -339,7 +339,7 @@
       const google = ["www.google.com", "maps.google.com"].includes(url.hostname);
       if (embed) {
         const data = url.searchParams.get("pb");
-        return google && url.pathname === "/maps/embed" && data
+        return google && url.pathname === "/maps/embed" && url.searchParams.size===1 && !url.hash && /^!\d+[a-z]/i.test(data||"")
           ? `https://www.google.com/maps/embed?${new URLSearchParams({ pb: data })}` : "";
       }
       const mapsPage = google && /^\/maps(?:\/|$)/.test(url.pathname);
@@ -350,9 +350,32 @@
     }
   }
 
+  function mediaInputValue(type,key,value) {
+    const input=String(value||"").trim();
+    if(!input)return "";
+    if(type==="map"&&key==="embed"){
+      const markup=/^<iframe\b([^<>]*)>\s*<\/iframe>$/i.exec(input);
+      if(markup){
+        const attributes=[...markup[1].matchAll(/\s+src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)];
+        if(attributes.length!==1)return null;
+        return mapURL((attributes[0][1]??attributes[0][2]).replace(/&amp;/g,"&"),true)||null;
+      }
+      return mapURL(input,true)||null;
+    }
+    if(type==="map"&&key==="href")return mapURL(input,false)||null;
+    if(type==="video"&&key==="src"){
+      try {
+        const host=new URL(input);
+        return host.protocol==="https:"&&!host.username&&!host.password&&!host.port&&
+          /\.(?:mp4|webm)$/i.test(host.pathname)?host.href:null;
+      } catch {return null;}
+    }
+    return null;
+  }
+
   function validField(type, key, value) {
     if (!string(value).trim()) return true;
-    if (type === "map" && ["embed", "href"].includes(key)) return Boolean(mapURL(value, key === "embed"));
+    if (type === "map" && ["embed", "href"].includes(key) || type==="video"&&key==="src") return mediaInputValue(type,key,value)!==null;
     if (type === "video" && key === "captions") return /^\/?(?:assets|data\/assets)\/[^?#]+\.vtt$/i.test(value.trim())
       && Boolean(safeURL(value, true));
     if (["image", "video"].includes(type) && ["src", "poster"].includes(key)) return Boolean(safeURL(value, true));
@@ -541,7 +564,8 @@
   }
 
   function templateBlocks(layout, key) {
-    const template = templateKey(key);
+    const custom = key.startsWith("page:") && layout.pageSettings?.[key.slice(5)]?.template;
+    const template = custom ? "template:" + custom : templateKey(key);
     return template ? (layout.pages[template] || []).map(item => resolve(item,layout.shared)) : [];
   }
 
@@ -706,7 +730,7 @@
     const layout = normalize(input);
     renderRegions(layout,site,pageKey);
     const items = home ? input?.blocks : input?.pages?.[pageKey];
-    if (!main || (!Array.isArray(items) && !input?.pages?.[templateKey(pageKey)]?.length && !pageStates.has(main))) return;
+    if (!main || (!Array.isArray(items) && !templateBlocks(layout,pageKey).length && !pageStates.has(main))) return;
     if (!pageStates.get(main)?.marker.isConnected) {
       const sources = new Map((home ? fixedTypes : []).map(type => [type, main.querySelector(definitions[type].selector)])
         .filter(([, element]) => element?.parentNode === main));
@@ -774,5 +798,5 @@
     state.generated = generated;
   }
 
-  window.MHStudio = Object.freeze({ regionsFor, regionTree, defaultRegion, applyPageOverrides, originals, clearRegions, definitions, addableTypes, blockLimit, depthLimit, styles, allowsStyle, validField, normalize, resolve, templateKey, templateBlocks, renderHome, renderPage });
+  window.MHStudio = Object.freeze({ regionsFor, regionTree, defaultRegion, applyPageOverrides, originals, clearRegions, definitions, addableTypes, blockLimit, depthLimit, styles, allowsStyle, validField, mediaInputValue, normalize, resolve, templateKey, templateBlocks, renderHome, renderPage });
 })();

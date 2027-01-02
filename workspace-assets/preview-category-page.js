@@ -52,7 +52,9 @@
     window.MHDesign.status(grid);
     grid.hidden = false;
     grid.className = empty ? "product-grid empty" : "product-grid";
-    grid.innerHTML = all.slice(start,start+PAGE_SIZE).map(card).join("");
+    const shown=all.slice(start,start+PAGE_SIZE);
+    grid.innerHTML=shown.map(card).join("");
+    window.MHDesign.applyCardFrames(grid,shown);
     if (empty && activeBrand !== "all") {
       const clear = document.createElement("button");
       clear.className = "btn btn-ghost";

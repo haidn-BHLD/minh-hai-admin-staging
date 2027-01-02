@@ -29,9 +29,15 @@
     return templateNames.has(name) ? "template:" + name : "";
   }
 
-  function scopeKey(scope, pageKey, componentId) {
+  function assignedTemplate(pageKey,layout) {
+    if(pageKey?.startsWith("template:custom-"))return pageKey;
+    const id=pageKey?.startsWith("page:")&&layout?.pageSettings?.[pageKey.slice(5)]?.template;
+    return id&&Object.hasOwn(layout?.templateNames||{},id)?"template:"+id:"";
+  }
+
+  function scopeKey(scope, pageKey, componentId,layout) {
     if (scope === "global") return "global";
-    if (scope === "template") return template(pageKey);
+    if (scope === "template") return assignedTemplate(pageKey,layout)||template(pageKey);
     if (scope === "page") return pageKey || "";
     if (scope === "component" && pageKey && componentId) return "component:" + pageKey + "/" + componentId;
     return "";
@@ -46,9 +52,11 @@
     theme = theme === "dark" ? "dark" : "light";
     const mode = ["mobile", "tablet"].includes(device) ? ["base", device] : ["base"];
     const baseTemplate = template(pageKey);
-    const scopes = new Set(["global", baseTemplate, pageKey]);
+    const custom=assignedTemplate(pageKey,options.layout);
+    const scopes = new Set(["global", baseTemplate, custom, pageKey]);
     if (componentId) {
       if (baseTemplate) scopes.add(scopeKey("component", baseTemplate.slice(9), componentId));
+      if(custom)scopes.add(scopeKey("component",custom,componentId));
       scopes.add(scopeKey("component", pageKey, componentId));
     }
     const result = Object.fromEntries(Object.entries(defaults[theme]).map(([key, value]) => [key, { value, source: "default", device: "base" }]));
@@ -71,9 +79,10 @@
   const applied = new Set();
   const mobile = matchMedia("(max-width: 680px)");
   const tablet = matchMedia("(max-width: 1024px)");
-  let currentDesign, currentPage;
+  let currentDesign, currentPage, currentLayout;
 
-  function apply(design, pageKey) {
+  function apply(design, pageKey,layout) {
+    currentLayout=layout;
     currentDesign = design;
     currentPage = pageKey;
     const theme = document.documentElement.dataset.theme;
@@ -99,15 +108,15 @@
       }
     }
 
-    applyValues(body, resolve(design, pageKey, "", theme, device), source => source !== "default");
+    applyValues(body, resolve(design, pageKey, "", theme, device,{layout}), source => source !== "default");
     if (!Object.keys(design.scopes).some(scope => scope.startsWith("component:"))) return;
     document.querySelectorAll("[data-mh-component]").forEach(node => {
-      applyValues(node, resolve(design, pageKey, node.dataset.mhComponent, theme, device), source => source.startsWith("component:"));
+      applyValues(node, resolve(design, pageKey, node.dataset.mhComponent, theme, device,{layout}), source => source.startsWith("component:"));
     });
   }
 
   function refresh() {
-    if (currentPage) apply(currentDesign, currentPage);
+    if (currentPage) apply(currentDesign, currentPage,currentLayout);
   }
   mobile.addEventListener("change", refresh);
   tablet.addEventListener("change", refresh);
@@ -137,6 +146,22 @@
     return node;
   }
 
+  function applyImageFrame(frame,host,image) {
+    const config=frame||{};
+    const ratio=["1:1","4:3","3:2","16:9"].includes(config.ratio)?config.ratio.replace(":"," / "):"";
+    const fit=["cover","contain"].includes(config.fit)?config.fit:"";
+    const point=value=>Number.isInteger(value)&&value>=0&&value<=100?value:50;
+    const position=config.x!==undefined||config.y!==undefined?point(config.x)+"% "+point(config.y)+"%":"";
+    if(host)host.style.aspectRatio=ratio;
+    if(image){image.style.objectFit=fit;image.style.objectPosition=position;}
+  }
+
+  function applyCardFrames(grid,products) {
+    Array.from(grid.querySelectorAll(".product-image")).forEach((host,index)=>{
+      applyImageFrame(products[index]?.image_frame,host,host.querySelector("img"));
+    });
+  }
+
   function productCard({ href, img, name, alt, brand, description, category, visual, glyph }) {
     const escape = value => String(value ?? "").replace(/[&<>"']/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
@@ -151,5 +176,5 @@
     </a>`;
   }
 
-  window.MHDesign = Object.freeze({ fields, resolve, scopeKey, apply, status, productCard });
+  window.MHDesign = Object.freeze({ fields, resolve, scopeKey, apply, status, productCard, applyImageFrame, applyCardFrames });
 })();

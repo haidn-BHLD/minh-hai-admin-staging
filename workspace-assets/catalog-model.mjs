@@ -149,3 +149,99 @@ export function duplicateProductDraft(product, products) {
   }
   return draft;
 }
+
+// Existing product labels and URLs remain valid when a profile is added.
+export function brandProfile(product, profiles = []) {
+  if (product.brand_id) return profiles.find(profile => profile.id === product.brand_id);
+  const key = value => String(value || "").trim().normalize("NFC").toLocaleLowerCase("vi");
+  const wanted = key(product.brand);
+  return wanted && profiles.find(profile => [profile.name, ...(profile.aliases || [])].some(name => key(name) === wanted));
+}
+
+export function profileLabel(product, profiles) {
+  return brandProfile(product, profiles)?.name || String(product.brand || "").trim();
+}
+
+// Compare records by their stable identity. A conflict never returns a draft
+// ready to save, so the original remains available for manual reconciliation.
+export function reconcileCatalog(base, draft, live) {
+  const conflicts=[], catalog={};
+  const stable=value=>value===undefined?"":JSON.stringify(value,(_key,item)=>
+    item&&typeof item==="object"&&!Array.isArray(item)
+      ?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+  for(const kind of ["products","categories"]){
+    const [before,edited,current]=[base,draft,live].map(value=>normalizeCatalogEntries(kind,value[kind]));
+    const identify=item=>catalogId(kind,item);
+    const maps=[before,edited,current].map(items=>new Map(items.map(item=>[identify(item),item])));
+    const [original,local,remote]=maps;
+    const selected=new Map();
+    for(const id of new Set([...original.keys(),...local.keys(),...remote.keys()])){
+      const old=original.get(id), a=local.get(id), b=remote.get(id);
+      if(stable(a)===stable(old)) selected.set(id,b);
+      else if(stable(b)===stable(old)||stable(a)===stable(b)) selected.set(id,a);
+      else conflicts.push({kind,id,name:a?.name||b?.name||old?.name||id});
+    }
+    const common=before.map(identify).filter(id=>local.has(id)&&remote.has(id));
+    const order=items=>items.map(identify).filter(id=>common.includes(id)).join("\n");
+    const localMoved=order(edited)!==common.join("\n");
+    const remoteMoved=order(current)!==common.join("\n");
+    if(localMoved&&remoteMoved&&order(edited)!==order(current)){
+      conflicts.push({kind,id:"order",name:"Thứ tự bản ghi"});
+    }
+    const orderOfIDs=[...new Set([...(localMoved?edited:current).map(identify),...current.map(identify),...edited.map(identify)])];
+    catalog[kind]=orderOfIDs.map(id=>selected.get(id)).filter(Boolean);
+  }
+  return {catalog:conflicts.length?null:catalog,conflicts};
+}
+
+const spreadsheetColumns=["id","sku","name","category","brand","description"];
+
+export function exportProductTable(products) {
+  const quote=value=>{
+    let text=String(value??"");
+    if(/^[\s]*[=+@-]|^'/.test(text))text="'"+text;
+    return '"' + text.replaceAll('"','""') + '"';
+  };
+  return "\uFEFF"+spreadsheetColumns.join(",")+"\r\n"+products.map(product=>
+    spreadsheetColumns.map(column=>quote(product[column])).join(",")).join("\r\n")+"\r\n";
+}
+
+export function readProductTable(raw) {
+  if(typeof raw!=="string"||raw.length>200000)throw new Error("Bảng sản phẩm vượt kích thước được hỗ trợ.");
+  const text=raw.replace(/^\uFEFF/,"");
+  const rows=[];
+  let row=[],value="",quoted=false,closed=false;
+  for(let index=0;index<=text.length;index++){
+    const char=text[index];
+    if(quoted){
+      if(char===undefined)throw new Error("Một ô chưa đóng dấu ngoặc kép.");
+      if(char==='"'){
+        if(text[index+1]==='"'){value+='"';index++;}
+        else{quoted=false;closed=true;}
+      }else value+=char;
+      continue;
+    }
+    if(char===","||char==="\n"||char==="\r"||char===undefined){
+      row.push(value);
+      value="";closed=false;
+      if(char!==","){
+        if(row.some(Boolean))rows.push(row);
+        row=[];
+        if(char==="\r"&&text[index+1]==="\n")index++;
+        if(rows.length>201)throw new Error("Chỉ nhập tối đa 200 sản phẩm mỗi lần.");
+      }
+      continue;
+    }
+    if(closed||(char==='"'&&value!==""))throw new Error("Dấu ngoặc kép trong CSV không hợp lệ.");
+    if(char==='"')quoted=true;
+    else value+=char;
+  }
+  if(rows.shift()?.join(",")!==spreadsheetColumns.join(","))throw new Error("Dùng bảng mẫu từ nút Tải bảng CSV.");
+  return rows.map((fields,i)=>{
+    if(fields.length!==spreadsheetColumns.length)throw new Error("Dòng "+(i+2)+" không đủ cột.");
+    return Object.fromEntries(spreadsheetColumns.map((key,index)=>{
+      const field=fields[index].trim();
+      return [key,/^'(?:'|\s*[=+@-])/.test(field)?field.slice(1):field];
+    }));
+  });
+}

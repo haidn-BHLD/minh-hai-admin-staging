@@ -9,7 +9,7 @@ const read=(...args)=>execFileSync("git",args,{maxBuffer:4*1024*1024});
 const sha=/^[0-9a-f]{40}$/;
 const {GITHUB_SHA:trusted,GITHUB_REF:ref,GITHUB_REPOSITORY:repo,GITHUB_EVENT_NAME:event,BASE:base,CANDIDATE:revision}=process.env;
 const contentBaseline="8bc64d139b2e087bc91c061709b7e5b5e86e3fd3";
-const renderer="57c857307d858a5e099409ec87cdcf03fcf32022";
+const renderer="eb6b6514c3b53006029c26f87d075452bb50ee44";
 const prefix="/minh-hai-admin-staging/";
 const head=name=>read("rev-parse","origin/"+name).toString().trim();
 if(repo!=="haidn-BHLD/minh-hai-admin-staging"||ref!=="refs/heads/staging"||event!=="repository_dispatch"||

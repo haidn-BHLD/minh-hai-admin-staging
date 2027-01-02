@@ -150,6 +150,37 @@ export function githubWorkspace(access,trusted,historicalGate){
       const response=await send(repository+"/dispatches",{event_type:"studio-workspace",client_payload:{base,sha}});
       check(response.status===204,"GitHub chưa xác nhận yêu cầu triển khai.");
     },
+    async seoReport(manifest){
+      const expected=manifest.files?.["seo-report.json"];
+      check(/^[a-f0-9]{64}$/.test(expected||""),"Bản Pages chưa có báo cáo SEO đã xác minh.");
+      const response=await send(pages+"seo-report.json?check="+Date.now());
+      const limit=1048576;
+      const reader=response.body?.getReader();
+      check(reader,"Không đọc được báo cáo SEO.");
+      const chunks=[];
+      let size=0;
+      try {
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done)break;
+          size+=value.length;
+          if(size>limit){
+            await reader.cancel();
+            check(false,"Báo cáo SEO vượt giới hạn.");
+          }
+          chunks.push(value);
+        }
+      }finally{reader.releaseLock();}
+      const bytes=new Uint8Array(size);
+      let offset=0;
+      for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+      const actual=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,0)).join("");
+      check(actual===expected,"Báo cáo SEO không khớp checksum của Pages.");
+      const report=JSON.parse(new TextDecoder().decode(bytes));
+      check(report.environment==="staging"&&report.sha===manifest.sha&&Array.isArray(report.pages)&&Array.isArray(report.linkIssues),
+        "Báo cáo SEO không khớp phiên bản đang phục vụ.");
+      return report;
+    },
     async served(){
       const stamp="?check="+Date.now();
       const manifest=await json(pages+"version.json"+stamp);

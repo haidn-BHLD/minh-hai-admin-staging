@@ -108,7 +108,7 @@ export async function handle(req,env) {
     (path==='/api/publish' && req.method==='POST'));
   const recoveryRoute=publishingEnabled&&workspaceMode&&req.method==="GET"&&path==="/api/workspace/recovery";
   const catalogRoute=publishingEnabled && workspaceMode && (
-    (["/api/workspace/catalog","/api/workspace/site"].includes(path)&&req.method==="GET")||
+    (["/api/workspace/catalog","/api/workspace/site","/api/workspace/seo"].includes(path)&&req.method==="GET")||
     (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish","/api/workspace/media/check"]
       .includes(path)&&req.method==="POST"));
   const editorFile=/^\/admin\/workspace\/(?:workspace|media-picker|site-editor|component-panel)\.(?:css|js)$/.test(path);

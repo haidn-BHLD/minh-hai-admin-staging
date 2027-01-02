@@ -24,7 +24,7 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   for(const item of original.about.images) base.set(item.image,Buffer.from(image,"base64"));
   base.set("data/site.json",Buffer.from(JSON.stringify(original)));
   const snapshots=new Map([[trusted,base]]);
-  let head=trusted, served=trusted, commits=0, calls=0, errors=0, mediaReads=0, dispatch=true, old;
+  let head=trusted, served=trusted, commits=0, calls=0, errors=0, mediaReads=0, dispatch=true, old, seoMismatch=false;
   const runs=new Set([trusted]);
   const blobs=new Map();
   const blobID=bytes=>createHash("sha1").update(bytes).digest("hex");
@@ -36,7 +36,9 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
     if(u.hostname==="haidn-bhld.github.io"){
       if(options.headers.Authorization) errors++;
       const html="<code>"+served+"</code>";
-      if(p.endsWith("version.json"))return Response.json({environment:"staging",mode:"workspace-v1",trusted_sha:trusted,sha:served,media:{"assets/products/sample.png":"mock","assets/products/poster.jpg":"mock"},
+      const report=JSON.stringify({environment:"staging",sha:served,indexable:false,pages:[],linkIssues:[]});
+      if(p.endsWith("/seo-report.json"))return new Response(seoMismatch?report+" ":report);
+      if(p.endsWith("version.json"))return Response.json({files:{"seo-report.json":createHash("sha256").update(report).digest("hex")},environment:"staging",mode:"workspace-v1",trusted_sha:trusted,sha:served,media:{"assets/products/sample.png":"mock","assets/products/poster.jpg":"mock"},
         html_sha256:createHash("sha256").update(html).digest("hex")});
       return new Response(html);
     }
@@ -106,6 +108,14 @@ test("staging adapter validates snapshot, commits with CAS, separates served and
   assert.equal(catalog.data.products.length,1);
   assert.equal(catalog.data.site.about.images.length,24);
   assert.equal(mediaReads,0);
+  const seo=()=>catalogRequest(new Request("https://staging.invalid/api/workspace/seo"),
+    {WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
+  const seoResult=await seo();
+  assert.equal(seoResult.status,200);
+  assert.equal(seoResult.data.sha,changed);
+  seoMismatch=true;
+  assert.equal((await seo()).status,422);
+  seoMismatch=false;
   const post=async draft=>catalogRequest(new Request("https://staging.invalid/api/workspace/catalog/check",{method:"POST",
     headers:{"Content-Type":"application/json","Content-Length":String(Buffer.byteLength(JSON.stringify(draft)))},
     body:JSON.stringify(draft)}),{WORKSPACE_GATE_SHA:trusted},"test-fixture",()=>true,()=>true);
@@ -155,7 +165,7 @@ test("staging catalog and Workspace HTML reject anonymous and cross-origin reque
   const origin="https://minh-hai-admin-staging.haidn-8f7.workers.dev";
   const env={AUTH_ORIGIN:origin,GITHUB_APP_ID:"6484450",GITHUB_CLIENT_ID:"Iv23licg0xF1JRpXT4Hz",
     GITHUB_CLIENT_SECRET:"fake-local-secret",SESSIONS:{},PUBLISH_MODE:"workspace-v1",WORKSPACE_GATE_SHA:"a".repeat(40)};
-  for(const path of ["/api/workspace/catalog","/admin/workspace/","/api/workspace/site","/preview-design/"])
+  for(const path of ["/api/workspace/catalog","/admin/workspace/","/api/workspace/site","/api/workspace/seo","/preview-design/"])
     assert.equal((await safeHandle(new Request(origin+path),env)).status,401);
   const picture=await safeHandle(new Request(origin+"/data/assets/company/banner.webp"),env);
   assert.equal(picture.status,302);

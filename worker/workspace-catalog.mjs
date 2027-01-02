@@ -74,6 +74,13 @@ export async function catalogRequest(req,env,access,active,claim){
     const [manifest,run]=await Promise.all([branch.served(),branch.history(head)]);
     if(head!==manifest.sha||run?.conclusion!=="success")
       return data({message:"Đang chờ bản triển khai hiện tại. Mở trang trạng thái để kiểm tra."},409);
+    if(path==="/api/workspace/seo"){
+      try { return data(await branch.seoReport(manifest)); }
+      catch(error) {
+        if(error instanceof GitHubUnavailable)throw error;
+        return data({message:"Báo cáo SEO chưa khớp với bản Pages đã xác minh."},422);
+      }
+    }
     const current=await branch.readSnapshot(head);
     const previous=await validateSnapshot(current);
     if(!draft){

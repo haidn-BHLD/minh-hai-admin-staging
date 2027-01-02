@@ -1106,11 +1106,11 @@ function seoCenter() {
   const actual=[];
   actual.push({name:"Trang chủ",old:website,link:pagesRoot.href,edit:studioLink("Chỉnh SEO website","#giao-dien")});
   for(const category of categories) actual.push({
-    name:category.name,old:category,link:new URL(category.path||"danh-muc/?category="+encodeURIComponent(category.key),pagesRoot).href,
+    name:category.name,old:category,link:new URL((category.path||"danh-muc/"+(category.slug||category.key)).replace(/^\//,"").replace(/\/?$/,"/"),pagesRoot).href,
     edit:button("Chỉnh SEO danh mục",()=>openCategoryEditor(category))
   });
   products.forEach((product,i)=>actual.push({
-    name:product.name,old:product,link:new URL("san-pham/chi-tiet.html?sp="+encodeURIComponent(productSlug(product)),pagesRoot).href,
+    name:product.name,old:product,link:new URL("san-pham/"+encodeURIComponent(productSlug(product))+"/",pagesRoot).href,
     edit:button("Chỉnh SEO sản phẩm",()=>openEditor(i))
   }));
   const duplicates=new Map();
@@ -1129,10 +1129,48 @@ function seoCenter() {
   const linkIssues=window.MHWorkspaceSnapshot.linkIssues||[];
   const links=node("ul");
   for(const issue of linkIssues)links.append(node("li",issue.field+" · "+issue.reason+" · "+issue.target));
+  panel.append(node("h3","Kiểm tra metadata trong dữ liệu quản trị"),list);
   panel.append(node("h3","Liên kết nội bộ của bản đang phục vụ"),
     node("p",linkIssues.length?linkIssues.length+" liên kết cần kiểm tra":"Không phát hiện liên kết hỏng trong các trường đã kiểm tra."),
-    links,list);
+    links);
+  const built = node("section");
+  const status = node("p","Đang đọc báo cáo từ bản Pages đã qua Security Gate…");
+  status.setAttribute("role","status");
+  built.append(node("h3","Metadata thực tế trên Pages"),status);
+  panel.append(built);
   main.append(panel);
+  loadPublishedSEO(built,status,window.MHWorkspaceSnapshot.base);
+}
+
+async function loadPublishedSEO(panel,status,base) {
+  try{
+    const response=await fetch("/api/workspace/seo",{cache:"no-store",redirect:"error"});
+    if(response.status===401||response.status===403)throw new Error("Không còn quyền xem báo cáo SEO. Hãy đăng nhập lại.");
+    if(!response.ok)throw new Error("Báo cáo SEO chưa được xác minh cho bản Pages hiện tại. Kiểm tra trạng thái triển khai.");
+    const report=await response.json();
+    if(!panel.isConnected)return;
+    if(report.sha!==base)throw new Error("Pages đã đổi phiên bản. Tải lại Admin để xem báo cáo mới.");
+    status.textContent=report.pages.length+" URL đã dựng · SHA "+report.sha.slice(0,12)+
+      (report.indexable===false?" · Staging chặn lập chỉ mục":"");
+    const list=node("ul","","seo-audit-list");
+    for(const page of report.pages){
+      const url=new URL(page.url);
+      if(url.origin!==pagesRoot.origin||!url.pathname.startsWith(pagesRoot.pathname))continue;
+      const row=node("li","","panel");
+      row.append(studioLink(page.title||url.pathname,url.href),
+        node("p","URL: "+url.pathname),node("p","Canonical: "+page.canonical),
+        node("p",[
+          page.hasExplicitTitle?"Có tiêu đề riêng":"Dùng tiêu đề mặc định",
+          page.hasExplicitDescription?"Có mô tả riêng":"Dùng mô tả mặc định hoặc để trống",
+          page.hasImage?"Có ảnh chia sẻ":"Chưa có ảnh chia sẻ",
+          page.included?"Có trong sitemap":"Ngoài sitemap"
+        ].join(" · ")));
+      list.append(row);
+    }
+    panel.append(list);
+  }catch(error){
+    if(panel.isConnected)status.textContent=error.message;
+  }
 }
 
 async function recoveryCenter() {

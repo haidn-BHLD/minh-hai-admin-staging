@@ -373,7 +373,7 @@
       && requested && (requested === template || isCustom);
     const renderKey=editingTemplate ? requested : key;
     window.MHStudio?.renderPage(main, siteData.layout, siteData, renderKey);
-    window.MHDesign?.apply(siteData.layout?.design, renderKey);
+    window.MHDesign?.apply(siteData.layout?.design, renderKey, siteData.layout);
   }
 
   function renderCompanyHighlights(items) {

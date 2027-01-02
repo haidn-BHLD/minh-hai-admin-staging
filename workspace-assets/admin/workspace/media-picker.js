@@ -51,11 +51,12 @@
     panel.className = "mh-media-content";
     const upload = node("input");
     upload.type = "file";
+    upload.multiple=true;
     upload.accept = "image/png,image/jpeg,image/webp";
     upload.setAttribute("aria-label", "Thêm ảnh nháp");
     const uploadLabel = node("label", "Thêm ảnh nháp ");
     uploadLabel.append(upload);
-    const drop = node("p", "Kéo một ảnh PNG, JPEG hoặc WebP vào đây.");
+    const drop = node("p", "Kéo tối đa hai ảnh PNG, JPEG hoặc WebP vào đây.");
     drop.className = "mh-media-drop";
     panel.append(filter, uploadLabel, drop, status, grid);
     const footer = node("footer");
@@ -151,29 +152,39 @@
     snapshot?.products?.forEach(product => collect(product, product.name || "sản phẩm"));
     snapshot?.categories?.forEach(category => collect(category, category.name || "danh mục"));
     upload.disabled = !base;
-    upload.addEventListener("change", () => addImage(upload.files[0]));
+    upload.addEventListener("change",()=>addImages(Array.from(upload.files)));
     drop.addEventListener("dragover",event=>event.preventDefault());
     drop.addEventListener("drop",event=>{
       event.preventDefault();
-      if (event.dataTransfer.files.length!==1) { notice="Chọn một ảnh mỗi lần."; refresh(); return; }
-      addImage(event.dataTransfer.files[0]);
+      addImages(Array.from(event.dataTransfer.files));
     });
-    async function addImage(file) {
-      if (!file || upload.disabled) return;
-      upload.disabled = true;
-      notice = "Đang kiểm tra ảnh…";
+    async function addImages(files) {
+      if(upload.disabled||!files.length)return;
+      if(files.length>2){
+        notice="Chọn tối đa hai ảnh mỗi lượt.";
+        upload.value="";
+        refresh();
+        return;
+      }
+      upload.disabled=true;
+      notice="Đang kiểm tra ảnh…";
       refresh();
+      const failures=[];
+      let accepted=0;
       try {
-        const path = await window.MHMediaDraft.upload(file, base);
-        register(path, file.name);
-        selected = imageURL(path);
-        filter.value = "";
-        notice = "Đã kiểm tra ảnh.";
-      } catch (error) {
-        notice = error.message;
+        for(const file of files){
+          try{
+            const path=await window.MHMediaDraft.upload(file,base);
+            register(path,file.name);
+            selected=imageURL(path);
+            filter.value="";
+            accepted++;
+          }catch(error){failures.push(file.name+": "+error.message);}
+        }
+        notice=[accepted?accepted+" ảnh đã kiểm tra.":"",...failures].filter(Boolean).join(" ");
       } finally {
-        upload.value = "";
-        upload.disabled = false;
+        upload.value="";
+        upload.disabled=false;
         refresh();
       }
     }
@@ -205,7 +216,13 @@
         controls.append(wrap);
         return input;
       };
-      controls.append(canvas,ratioLabel);
+      const original=node("img");
+      original.alt="Ảnh nguồn trước khi cắt";
+      original.referrerPolicy="no-referrer";
+      original.src=selected;
+      const compare=node("details");
+      compare.append(node("summary","So sánh với ảnh gốc"),original);
+      controls.append(canvas,compare,ratioLabel);
       const horizontal=range("Điểm lấy nét ngang",0,100,50);
       const vertical=range("Điểm lấy nét dọc",0,100,50);
       const zoom=range("Thu phóng",100,300,100);
@@ -247,6 +264,21 @@
         state.textContent=canvas.width+" × "+canvas.height+" px · Lưu thành ảnh mới.";
         save.disabled=false;
       }
+      function moveFocus(event) {
+        const bounds=original.getBoundingClientRect();
+        if(!bounds.width||!bounds.height)return;
+        horizontal.value=Math.round((event.clientX-bounds.left)*100/bounds.width);
+        vertical.value=Math.round((event.clientY-bounds.top)*100/bounds.height);
+        draw();
+      }
+      original.draggable=false;
+      original.addEventListener("pointerdown",event=>{
+        original.setPointerCapture(event.pointerId);
+        moveFocus(event);
+      });
+      original.addEventListener("pointermove",event=>{
+        if(original.hasPointerCapture(event.pointerId))moveFocus(event);
+      });
       for(const input of [ratio,horizontal,vertical,zoom,width]) input.addEventListener("input",draw);
       readImage.onload=draw;
       readImage.onerror=()=>{state.textContent="Không thể mở ảnh để cắt. Tải ảnh gốc từ máy vào thư viện rồi thử lại.";};

@@ -29,9 +29,15 @@
     return templateNames.has(name) ? "template:" + name : "";
   }
 
-  function scopeKey(scope, pageKey, componentId) {
+  function assignedTemplate(pageKey,layout) {
+    if(pageKey?.startsWith("template:custom-"))return pageKey;
+    const id=pageKey?.startsWith("page:")&&layout?.pageSettings?.[pageKey.slice(5)]?.template;
+    return id&&Object.hasOwn(layout?.templateNames||{},id)?"template:"+id:"";
+  }
+
+  function scopeKey(scope, pageKey, componentId,layout) {
     if (scope === "global") return "global";
-    if (scope === "template") return template(pageKey);
+    if (scope === "template") return assignedTemplate(pageKey,layout)||template(pageKey);
     if (scope === "page") return pageKey || "";
     if (scope === "component" && pageKey && componentId) return "component:" + pageKey + "/" + componentId;
     return "";
@@ -46,9 +52,11 @@
     theme = theme === "dark" ? "dark" : "light";
     const mode = ["mobile", "tablet"].includes(device) ? ["base", device] : ["base"];
     const baseTemplate = template(pageKey);
-    const scopes = new Set(["global", baseTemplate, pageKey]);
+    const custom=assignedTemplate(pageKey,options.layout);
+    const scopes = new Set(["global", baseTemplate, custom, pageKey]);
     if (componentId) {
       if (baseTemplate) scopes.add(scopeKey("component", baseTemplate.slice(9), componentId));
+      if(custom)scopes.add(scopeKey("component",custom,componentId));
       scopes.add(scopeKey("component", pageKey, componentId));
     }
     const result = Object.fromEntries(Object.entries(defaults[theme]).map(([key, value]) => [key, { value, source: "default", device: "base" }]));
@@ -71,9 +79,10 @@
   const applied = new Set();
   const mobile = matchMedia("(max-width: 680px)");
   const tablet = matchMedia("(max-width: 1024px)");
-  let currentDesign, currentPage;
+  let currentDesign, currentPage, currentLayout;
 
-  function apply(design, pageKey) {
+  function apply(design, pageKey,layout) {
+    currentLayout=layout;
     currentDesign = design;
     currentPage = pageKey;
     const theme = document.documentElement.dataset.theme;
@@ -99,15 +108,15 @@
       }
     }
 
-    applyValues(body, resolve(design, pageKey, "", theme, device), source => source !== "default");
+    applyValues(body, resolve(design, pageKey, "", theme, device,{layout}), source => source !== "default");
     if (!Object.keys(design.scopes).some(scope => scope.startsWith("component:"))) return;
     document.querySelectorAll("[data-mh-component]").forEach(node => {
-      applyValues(node, resolve(design, pageKey, node.dataset.mhComponent, theme, device), source => source.startsWith("component:"));
+      applyValues(node, resolve(design, pageKey, node.dataset.mhComponent, theme, device,{layout}), source => source.startsWith("component:"));
     });
   }
 
   function refresh() {
-    if (currentPage) apply(currentDesign, currentPage);
+    if (currentPage) apply(currentDesign, currentPage,currentLayout);
   }
   mobile.addEventListener("change", refresh);
   tablet.addEventListener("change", refresh);

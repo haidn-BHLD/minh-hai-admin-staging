@@ -1291,13 +1291,13 @@
       }
       const current = pages.get(pageKey)?.[0];
       const components = designComponents();
-      const template = engine.scopeKey("template", pageKey);
-      const sample = ["category", "product", "page"].includes(pageKey);
+      const template = engine.scopeKey("template", pageKey,undefined,session.value.layout);
+      const sample = ["category", "product", "page"].includes(pageKey)||pageKey.startsWith("template:");
       if (!components.has(selectedId)) selectedId = undefined;
       if (designScope === "template" && !template) designScope = "page";
       if (designScope === "page" && sample) designScope = "template";
       if (designScope === "component" && !selectedId) designScope = sample ? "template" : "page";
-      const templateName = pages.get(template?.slice(9))?.[0] || "Mẫu chung";
+      const templateName = pages.get(template)?.[0] || pages.get(template?.slice(9))?.[0] || "Mẫu chung";
       const scopes = [
         ["global", "Toàn website"],
         ...(template ? [["template", "Mẫu · " + templateName.replace(/^Mẫu /,"")]] : []),
@@ -1307,7 +1307,7 @@
       const screen = designDevice();
       const theme = designTheme;
       const componentId = designScope === "component" ? selectedId : undefined;
-      const key = engine.scopeKey(designScope, pageKey, componentId);
+      const key = engine.scopeKey(designScope, pageKey, componentId,session.value.layout);
       function picker(label, options, value, adjust) {
         const group = element("label", label);
         const control = element("select");
@@ -1336,8 +1336,8 @@
         picker("Giao diện", [["light","Sáng"],["dark","Tối"]], theme, value => { designTheme = value; }),
         picker("Thiết bị áp dụng", [["base","Mặc định"],["tablet","Máy tính bảng"],["mobile","Điện thoại"]], screen, value => {
           device = { base:0, tablet:3, mobile:4 }[value];
-          deviceControl.add(new Option("Chiều rộng tùy chỉnh","custom"));
-    deviceControl.value = String(device);
+          deviceControl.value = String(device);
+          customLabel.hidden=true;
           fitFrame();
         })
       );
@@ -1362,10 +1362,14 @@
         // Edit this layer's values, even if a more specific rule shadows them in the preview.
         const scopes = design()?.scopes || {};
         const visible = { global: scopes.global };
-        if (designScope !== "global" && template) visible[template] = scopes[template];
+        if (designScope !== "global" && template) {
+          const generic=engine.scopeKey("template",pageKey);
+          if(generic)visible[generic]=scopes[generic];
+          visible[template]=scopes[template];
+        }
         if (designScope === "page" || componentId) visible[pageKey] = scopes[pageKey];
-        if (componentId) return engine.resolve(design(), pageKey, componentId, theme, screen);
-        return engine.resolve({ scopes: visible }, pageKey, componentId, theme, screen);
+        if (componentId) return engine.resolve(design(), pageKey, componentId, theme, screen,{layout:session.value.layout});
+        return engine.resolve({ scopes: visible }, pageKey, componentId, theme, screen,{layout:session.value.layout});
       };
       function commit(field, value) {
         const previous = local()?.[field];

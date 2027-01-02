@@ -1,6 +1,6 @@
 import {
   catalogSlug, categoryParentOptions, categoryUsage, duplicateProductDraft, moveCategory,
-  normalizeCatalogEntries, preserveProductURL, reconcileCatalog, productCategoryKeys, productSlug, productSlugAliases,
+  normalizeCatalogEntries, preserveProductURL, reconcileCatalog, exportProductTable, readProductTable, productCategoryKeys, productSlug, productSlugAliases,
 } from "../../catalog-model.mjs";
 
 const main = document.querySelector("main");
@@ -29,7 +29,7 @@ let products, categories, catalogBase, storedDraftRaw, draft, sourceChanged;
 let editing, copyTemplate, initialForm, toastTimer, undoFocus;
 let galleryDraft=[], specificationDraft=[];
 let categoryEditing, initialCategoryForm, categoryFocus, categoryQuery = "";
-const view = { query: "", category: "", layout: "table", missingImage: false, sort: "original" };
+const view = { query: "", category: "", layout: "table", missingImage: false, sort: "original", page:1, visibility:"" };
 
 function node(tag, content, className) {
   const item = document.createElement(tag);
@@ -549,8 +549,70 @@ function productActions(product, index) {
   return controls;
 }
 
+function productTableControls() {
+  const host=node("div","","catalog-actions");
+  const download=button("Tải bảng CSV",()=>{
+    const url=URL.createObjectURL(new Blob([exportProductTable(products)],{type:"text/csv;charset=utf-8"}));
+    const link=node("a");
+    link.href=url;link.download="san-pham-minh-hai.csv";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+  const upload=node("input");
+  upload.type="file";upload.accept=".csv,text/csv";upload.hidden=true;
+  const importAction=button("Nhập bảng CSV",()=>upload.click());
+  importAction.disabled=sourceChanged||busy;
+  upload.onchange=async()=>{
+    const file=upload.files[0]; upload.value="";
+    if(!file)return;
+    const observed=storedDraftRaw;
+    try{
+      if(file.size>200000)throw new Error("Tệp CSV vượt 200 KB.");
+      const rows=readProductTable(await file.text());
+      if(storedDraftRaw!==observed||localStorage.getItem(storeKey)!==observed)
+        throw new Error("Bản nháp đã đổi trong khi đọc tệp. Hãy mở lại bản nháp trước.");
+      if(!rows.length)throw new Error("Bảng không có sản phẩm.");
+      const next=[...products];
+      let added=0,updated=0;
+      const handled=new Set();
+      rows.forEach((item,index)=>{
+        const line=index+2;
+        const category=categories.find(group=>group.key===item.category);
+        const possible=categories.filter(group=>textKey(group.name)===textKey(item.category));
+        const key=category?.key||(possible.length===1?possible[0].key:"");
+        const limits={name:200,sku:100,brand:160,description:5000};
+        if(!key||!item.name||!item.brand||
+          Object.entries(limits).some(([field,max])=>item[field].length>max||/[<>\p{Cc}]/u.test(item[field].replace(/\r?\n/g,""))))
+          throw new Error("Dòng "+line+": kiểm tra tên, thương hiệu, danh mục và độ dài nội dung.");
+        if(item.id&&handled.has(item.id))throw new Error("Dòng "+line+": ID xuất hiện nhiều lần.");
+        const oldIndex=item.id?products.findIndex(product=>product.id===item.id):-1;
+        if(item.id&&oldIndex<0)throw new Error("Dòng "+line+": ID không có trong catalog đang mở.");
+        const old=products[oldIndex];
+        const values={name:item.name,sku:item.sku,brand:item.brand,category:key,description:item.description};
+        if(!old){
+          next.push({...values,id:"product-"+crypto.randomUUID()});
+          added++;
+        }else{
+          handled.add(old.id);
+          const result=preserveProductURL(old,{...old,...values});
+          if(item.brand!==old.brand)delete result.brand_id;
+          result.categories=(result.categories||[]).filter(category=>category!==key);
+          next[oldIndex]=result; updated++;
+        }
+      });
+      normalizeCatalogEntries("products",next,products);
+      if(!confirm("Nhập vào bản nháp "+added+" sản phẩm mới và "+updated+" sản phẩm theo ID hiện có?"))return;
+      const error=saveCatalog({products:next,categories});
+      if(error)throw new Error(error);
+      render();
+      notify("Đã nhập bảng sản phẩm vào bản nháp.");
+    }catch(error){notify(error.message||"Không đọc được bảng CSV.");}
+  };
+  host.append(download,importAction,upload);
+  return host;
+}
 function catalog() {
   catalogHeading("Sản phẩm", "products", button("+ Thêm sản phẩm", () => openEditor(null), "primary"));
+  main.append(productTableControls());
   const filters = node("div", "", "filters");
   const query = node("input");
   query.type = "search";
@@ -571,16 +633,75 @@ function catalog() {
     view.missingImage = !view.missingImage;
     showResults();
   });
+  const visibility=node("select");
+  visibility.setAttribute("aria-label","Lọc theo trạng thái");
+  visibility.append(new Option("Mọi trạng thái",""),new Option("Đang hiển thị","shown"),new Option("Đang ẩn","hidden"));
+  visibility.value=view.visibility;
   const count = node("p", "", "muted");
   count.setAttribute("role", "status");
   const results = node("div");
+  const pager=node("div","","catalog-actions");
+  const selection=new Set();
+  const bulk=node("section","","panel");
+  bulk.setAttribute("aria-label","Chỉnh sửa sản phẩm đã chọn");
+  const actionType=node("select");
+  actionType.setAttribute("aria-label","Thay đổi hàng loạt");
+  actionType.append(new Option("Ẩn sản phẩm","hide"),new Option("Hiện sản phẩm","show"),new Option("Thêm danh mục bổ sung","category"));
+  const destination=node("select");
+  destination.setAttribute("aria-label","Chọn danh mục bổ sung");
+  destination.append(new Option("Chọn danh mục",""),...categories.map(item=>new Option(item.name,item.key)));
+  destination.hidden=true;
+  actionType.onchange=()=>{destination.hidden=actionType.value!=="category";};
+  const bulkCount=node("span","Chưa chọn sản phẩm");
+  const bulkConfirm=button("Xem thay đổi",()=>{
+    if(!selection.size||sourceChanged||busy)return;
+    const mode=actionType.value, key=destination.value;
+    if(mode==="category"&&!categories.some(item=>item.key===key)){notify("Hãy chọn danh mục bổ sung.");return;}
+    const changes=products.filter(item=>selection.has(item.id)&&
+      (mode==="category"?!productCategoryKeys(item).includes(key):(item.visible!==false)!==(mode==="show")));
+    if(!changes.length){notify("Không có thay đổi với các sản phẩm đã chọn.");return;}
+    const caption=mode==="category"
+      ?"Thêm danh mục "+categories.find(item=>item.key===key).name
+      :mode==="show"?"Hiện sản phẩm":"Ẩn sản phẩm";
+    const names=changes.slice(0,8).map(item=>item.name).join(", ");
+    if(!confirm(caption+" cho "+changes.length+" bản ghi vào nháp: "+names+(changes.length>8?"…":".")+"?"))return;
+    const ids=new Set(changes.map(item=>item.id));
+    const next=products.map(item=>!ids.has(item.id)?item:mode==="category"
+      ?{...item,categories:[...(item.categories||[]),key]}:{...item,visible:mode==="show"});
+    const error=saveCatalog({products:next,categories});
+    if(error){notify(error);return;}
+    render();
+    notify("Đã cập nhật "+changes.length+" sản phẩm trong bản nháp.");
+  });
+  const clear=button("Bỏ chọn tất cả",()=>{selection.clear(); showResults();});
+  bulk.append(bulkCount,actionType,destination,clear,bulkConfirm);
+  function checkSelection(product) {
+    const check=node("input");
+    check.type="checkbox";
+    check.setAttribute("aria-label","Chọn "+product.name);
+    check.checked=selection.has(product.id);
+    check.onchange=()=>{
+      if(check.checked)selection.add(product.id);
+      else selection.delete(product.id);
+      updateSelection();
+    };
+    return check;
+  }
+  function updateSelection(){
+    bulkCount.textContent=selection.size?"Đã chọn "+selection.size+" sản phẩm":"Chưa chọn sản phẩm";
+    bulkConfirm.disabled=!selection.size||sourceChanged||busy;
+    clear.disabled=!selection.size;
+  }
   const sort=node("select");
   sort.setAttribute("aria-label","Sắp xếp sản phẩm");
   sort.append(new Option("Thứ tự catalog","original"),new Option("Tên A–Z","name"),new Option("Thương hiệu","brand"));
   sort.value=view.sort;
   sort.addEventListener("change",()=>{view.sort=sort.value;showResults();});
-  filters.append(query, category, sort, missing, layout);
-  main.append(filters, count, results);
+  filters.append(query, category, sort, visibility, missing, layout);
+  main.append(filters,bulk,count,results,pager);
+  visibility.onchange=()=>{view.visibility=visibility.value;view.page=1;showResults();};
+  updateSelection();
+
 
   const names = new Map(categories.map(c => [c.key, c.name]));
   const categoryLabels = product => productCategoryKeys(product).map(key => names.get(key) || key).join(" · ");
@@ -588,6 +709,7 @@ function catalog() {
     const matches = products.map((product, index) => ({ product, index })).filter(({ product }) =>
       (!view.category || productCategoryKeys(product).includes(view.category)) &&
       (!view.missingImage || !product.image?.trim()) &&
+      (!view.visibility||(product.visible===false)===(view.visibility==="hidden")) &&
       textKey([product.name, product.sku, product.brand, categoryLabels(product)].join(" ")).includes(textKey(view.query.trim()))
     );
     if (view.sort==="name" || view.sort==="brand") {
@@ -597,15 +719,27 @@ function catalog() {
     missing.setAttribute("aria-pressed", String(view.missingImage));
     missing.classList.toggle("primary", view.missingImage);
     count.textContent = `${matches.length} sản phẩm`;
+    const pageCount=Math.max(1,Math.ceil(matches.length/20));
+    view.page=Math.min(view.page,pageCount);
+    const shown=matches.slice((view.page-1)*20,view.page*20);
+    pager.replaceChildren();
+    pager.hidden=pageCount<=1;
+    if(pageCount>1){
+      const previous=button("Trang trước",()=>{view.page--;showResults();});
+      const next=button("Trang sau",()=>{view.page++;showResults();});
+      previous.disabled=view.page===1; next.disabled=view.page===pageCount;
+      pager.append(previous,node("span","Trang "+view.page+"/"+pageCount),next);
+    }
+    updateSelection();
     if (!matches.length) {
       results.replaceChildren(node("p", "Không có sản phẩm phù hợp.", "panel"));
       return;
     }
     if (view.layout === "grid") {
       const grid = node("div", "", "tiles");
-      for (const { product, index } of matches) {
+      for (const { product, index } of shown) {
         const card = node("article", "", "tile");
-        card.append(thumbnail(product), node("h3", product.name), node("p", [product.brand, categoryLabels(product)].filter(Boolean).join(" · "), "muted"),
+        card.append(checkSelection(product),thumbnail(product), node("h3", product.name), node("p", [product.brand, categoryLabels(product)].filter(Boolean).join(" · "), "muted"),
           productActions(product, index));
         grid.append(card);
       }
@@ -615,14 +749,15 @@ function catalog() {
     const wrap = node("div", "", "table-wrap");
     const table = node("table");
     const head = table.createTHead().insertRow();
-    ["Ảnh", "Tên sản phẩm", "Danh mục", "Thương hiệu", "Thao tác"].forEach(label => {
+    ["Chọn", "Ảnh", "Tên sản phẩm", "Danh mục", "Thương hiệu", "Thao tác"].forEach(label => {
       const cell = node("th", label);
       cell.scope = "col";
       head.append(cell);
     });
     const body = table.createTBody();
-    for (const { product, index } of matches) {
+    for (const { product, index } of shown) {
       const row = body.insertRow();
+      row.insertCell().append(checkSelection(product));
       row.insertCell().append(thumbnail(product, true));
       row.insertCell().textContent = product.name;
       row.insertCell().textContent = categoryLabels(product) || "—";

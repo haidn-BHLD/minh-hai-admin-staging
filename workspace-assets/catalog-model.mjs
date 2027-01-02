@@ -193,3 +193,55 @@ export function reconcileCatalog(base, draft, live) {
   }
   return {catalog:conflicts.length?null:catalog,conflicts};
 }
+
+const spreadsheetColumns=["id","sku","name","category","brand","description"];
+
+export function exportProductTable(products) {
+  const quote=value=>{
+    let text=String(value??"");
+    if(/^[\s]*[=+@-]|^'/.test(text))text="'"+text;
+    return '"' + text.replaceAll('"','""') + '"';
+  };
+  return "\uFEFF"+spreadsheetColumns.join(",")+"\r\n"+products.map(product=>
+    spreadsheetColumns.map(column=>quote(product[column])).join(",")).join("\r\n")+"\r\n";
+}
+
+export function readProductTable(raw) {
+  if(typeof raw!=="string"||raw.length>200000)throw new Error("Bảng sản phẩm vượt kích thước được hỗ trợ.");
+  const text=raw.replace(/^\uFEFF/,"");
+  const rows=[];
+  let row=[],value="",quoted=false,closed=false;
+  for(let index=0;index<=text.length;index++){
+    const char=text[index];
+    if(quoted){
+      if(char===undefined)throw new Error("Một ô chưa đóng dấu ngoặc kép.");
+      if(char==='"'){
+        if(text[index+1]==='"'){value+='"';index++;}
+        else{quoted=false;closed=true;}
+      }else value+=char;
+      continue;
+    }
+    if(char===","||char==="\n"||char==="\r"||char===undefined){
+      row.push(value);
+      value="";closed=false;
+      if(char!==","){
+        if(row.some(Boolean))rows.push(row);
+        row=[];
+        if(char==="\r"&&text[index+1]==="\n")index++;
+        if(rows.length>201)throw new Error("Chỉ nhập tối đa 200 sản phẩm mỗi lần.");
+      }
+      continue;
+    }
+    if(closed||(char==='"'&&value!==""))throw new Error("Dấu ngoặc kép trong CSV không hợp lệ.");
+    if(char==='"')quoted=true;
+    else value+=char;
+  }
+  if(rows.shift()?.join(",")!==spreadsheetColumns.join(","))throw new Error("Dùng bảng mẫu từ nút Tải bảng CSV.");
+  return rows.map((fields,i)=>{
+    if(fields.length!==spreadsheetColumns.length)throw new Error("Dòng "+(i+2)+" không đủ cột.");
+    return Object.fromEntries(spreadsheetColumns.map((key,index)=>{
+      const field=fields[index].trim();
+      return [key,/^'(?:'|\s*[=+@-])/.test(field)?field.slice(1):field];
+    }));
+  });
+}

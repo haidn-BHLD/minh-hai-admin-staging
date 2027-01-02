@@ -175,3 +175,19 @@ test("catalog publication preserves unchanged blobs despite key order and JSON f
   assert.deepEqual([...catalogEdits(draft,previous).keys()],["data/products.json"]);
   assert.equal(catalogEdits(previous,previous).size,0);
 });
+
+test("named catalog drafts preserve concurrent changes and reject overlaps",async()=>{
+  const {reconcileCatalog}=await import("../workspace-assets/catalog-model.mjs");
+  const base=sampleCatalog();
+  const draft=structuredClone(base);
+  const live=structuredClone(base);
+  draft.products[0].description="Mô tả trong nháp";
+  live.categories[0].name="Danh mục vừa đổi trên website";
+  const clear=reconcileCatalog(base,draft,live);
+  assert.equal(clear.catalog.products[0].description,"Mô tả trong nháp");
+  assert.equal(clear.catalog.categories[0].name,"Danh mục vừa đổi trên website");
+  live.products[0].description="Sửa từ người khác";
+  const conflict=reconcileCatalog(base,draft,live);
+  assert.equal(conflict.catalog,null);
+  assert.equal(conflict.conflicts.length,1);
+});

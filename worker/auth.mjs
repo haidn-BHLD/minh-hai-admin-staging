@@ -1,6 +1,6 @@
 import {allowedPath,jsonPaths} from "../lib/snapshot.mjs";
 import {catalogRequest} from "./workspace-catalog.mjs";
-import {workspacePublishing} from "./workspace-publish.mjs";
+import {workspacePublishing,workspaceRecovery} from "./workspace-publish.mjs";
 import {publishing} from './publish.mjs';
 import {revoke} from './revoke.mjs';
 import {loginScreen,css} from './login.mjs';
@@ -106,6 +106,7 @@ export async function handle(req,env) {
   const path=u.pathname;
   const publishRoute=publishingEnabled && ((path==='/admin/publish' && req.method==='GET') ||
     (path==='/api/publish' && req.method==='POST'));
+  const recoveryRoute=publishingEnabled&&workspaceMode&&req.method==="GET"&&path==="/api/workspace/recovery";
   const catalogRoute=publishingEnabled && workspaceMode && (
     (["/api/workspace/catalog","/api/workspace/site"].includes(path)&&req.method==="GET")||
     (["/api/workspace/catalog/check","/api/workspace/catalog/publish","/api/workspace/site/check","/api/workspace/site/publish","/api/workspace/media/check"]
@@ -123,11 +124,11 @@ export async function handle(req,env) {
   const origin=req.headers.get('Origin');
   if((origin && origin!==u.origin) || !['GET','POST'].includes(req.method) ||
     (req.method==='POST' && (origin!==u.origin || req.headers.get('Sec-Fetch-Site')!=='same-origin'))) return reply(403,'Từ chối nguồn yêu cầu.');
-  if (((publishRoute||catalogRoute) && read(req,sid)) || (path==='/auth/login' && req.method==='POST') ||
+  if (((publishRoute||catalogRoute||recoveryRoute) && read(req,sid)) || (path==='/auth/login' && req.method==='POST') ||
       (path==='/auth/callback' && req.method==='GET' && read(req,flow)) ||
       ((path==='/api/session'||path==='/admin/') && req.method==='GET' && read(req,sid))) {
     // Hard cap before allocating random per-login objects or calling GitHub.
-    const cap=publishRoute||catalogRoute?10:path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
+    const cap=publishRoute||catalogRoute||recoveryRoute?10:path==='/auth/login'?10:path==='/api/session'||path==='/admin/'?12:20;
     const allowed=await at('MH_LIMIT_STORE',()=>env.SESSIONS.getByName('limit:'+path).allow(cap));
     if(!allowed) return reply(429,'Quá nhiều yêu cầu. Vui lòng thử lại sau một phút.',{'Retry-After':'60'});
   }
@@ -192,7 +193,7 @@ export async function handle(req,env) {
   }
   // Static source is public and contains no data. Protect the Workspace HTML and all data APIs.
   if(workspaceAsset&&!workspacePage&&!previewPage)return assetResponse(req,env);
-  if(publishRoute || catalogRoute || workspaceAsset || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
+  if(publishRoute || catalogRoute || recoveryRoute || workspaceAsset || (req.method==='GET' && (path==='/api/session' || path==='/admin/'))) {
     const session=id && await at('MH_SESSION_READ',async()=> (await ref('session',id)).current());
     if(!session) return cookie(path==='/admin/'?screen(false):reply(401,'Chưa đăng nhập hoặc phiên hết hạn.'),sid,'',0);
     const store=await ref('session',id);
@@ -206,6 +207,10 @@ export async function handle(req,env) {
     const active=async()=>Date.now()<session.until && (await store.current())?.access===session.access;
     if(!await active()) return cookie(reply(401,'Phiên không còn hiệu lực.'),sid,'',0);
     if(workspaceAsset)return assetResponse(req,env);
+    if(recoveryRoute){
+      try{return Response.json(await workspaceRecovery(env,session.access),{headers:secure});}
+      catch{return Response.json({message:"Chưa xác minh được lịch sử triển khai."},{status:503,headers:secure});}
+    }
     if(catalogRoute){
       const claim=()=>env.SESSIONS.getByName("limit:content-staging-write").allow(1);
       const result=await catalogRequest(req,env,session.access,active,claim);

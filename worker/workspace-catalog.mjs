@@ -1,11 +1,15 @@
 import {githubWorkspace,GitHubUnavailable} from "./workspace-github.mjs";
 import {PublicationConflict,publishWorkspace,workspaceJSON} from "../lib/publishing.mjs";
-import {check,maxJSON,maxFiles,mediaPath,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
+import {check,maxJSON,maxFiles,maxTotal,fileLimit,mediaPath,validateJSON,validateSnapshot} from "../lib/snapshot.mjs";
 
 import {encodedMediaLimit,workspaceImage} from "./workspace-media.mjs";
 
 const maxBody=3*maxJSON+2*encodedMediaLimit+4096;
 const files=["products","categories"];
+function capacity(snapshot) {
+  return {files:snapshot.size,bytes:[...snapshot.values()].reduce((sum,entry)=>sum+entry.byteLength,0),
+    maxFiles,maxBytes:maxTotal};
+}
 const sha=value=>typeof value==="string"&&/^[a-f0-9]{40}$/.test(value);
 const data=(object,status=200)=>({data:object,status});
 function equivalent(left,right){
@@ -74,8 +78,9 @@ export async function catalogRequest(req,env,access,active,claim){
     const previous=await validateSnapshot(current);
     if(!draft){
       const media=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&!path.endsWith(".vtt"));
+      const captions=Object.keys(manifest.media||{}).filter(path=>current.has(path)&&path.endsWith(".vtt"));
       const mediaSizes=Object.fromEntries(media.map(path=>[path,current.get(path).byteLength]));
-      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media,mediaSizes,linkIssues:previous.linkIssues});
+      return data({base:head,products:previous.products,categories:previous.categories,site:previous.site,media,captions,mediaSizes,linkIssues:previous.linkIssues,capacity:capacity(current)});
     }
     if(mediaOnly){
       const image=await workspaceImage(draft.media[0]);
@@ -111,12 +116,17 @@ export async function catalogRequest(req,env,access,active,claim){
       if(body===null) staged.delete(path);
       else staged.set(path,body);
     }
-    if(staged.size>maxFiles)return data({message:"Bản nội dung vượt giới hạn "+maxFiles+" tệp qua Security Gate."},422);
+    const budget=capacity(staged);
+    if(budget.files>budget.maxFiles||budget.bytes>budget.maxBytes)
+      return data({message:"Bản xuất bản có "+budget.files+"/"+budget.maxFiles+" tệp và "+budget.bytes+
+        "/"+budget.maxBytes+" byte. Chưa có tệp nào bị ghi hoặc gỡ.",capacity:budget},422);
+    for(const [path,entry] of staged) if(entry.byteLength>fileLimit(path))
+      return data({message:"Tệp "+path+" vượt giới hạn "+fileLimit(path)+" byte.",capacity:budget},422);
     if(!edits.size)return data({message:"Bản nháp trùng dữ liệu đang phục vụ."},422);
     if(path.endsWith("/check")){
       await validateSnapshot(staged,previous);
       return data({base:head,products:(draft.products||previous.products).length,categories:(draft.categories||previous.categories).length,
-        paths:[...edits.keys()],removed:draft.removeMedia,valid:true});
+        paths:[...edits.keys()],removed:draft.removeMedia,capacity:budget,valid:true});
     }
     if(!await claim())return data({message:"Vui lòng đợi một phút giữa các thao tác ghi."},429);
     const readSnapshot=branch.readSnapshot;

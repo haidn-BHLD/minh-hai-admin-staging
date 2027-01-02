@@ -54,9 +54,18 @@
     });
   }
 
+  function syncQuery() {
+    const target=new URL(location.href);
+    for(const [key,value] of [["category",activeCategory],["brand",activeBrand],["q",search?.value.trim()],["page",currentPage>1?String(currentPage):""]]){
+      if(!value||value==="all"&&["category","brand"].includes(key))target.searchParams.delete(key);
+      else target.searchParams.set(key,value);
+    }
+    if(target.href!==location.href)history.replaceState(history.state,"",target);
+  }
   function renderPagination(total){
     const nav=document.getElementById("product-pagination"); if(!nav)return;
     const pages=Math.max(1,Math.ceil(total/PAGE_SIZE)); currentPage=Math.min(currentPage,pages); nav.hidden=pages<=1;
+    syncQuery();
     const nums=nav.querySelector("[data-page-numbers]");
     nums.innerHTML=Array.from({length:pages},(_,i)=>i+1).map(n=>`<button type="button" class="page-number${n===currentPage?' active':''}" data-page="${n}">${n}</button>`).join("");
     nav.querySelector("[data-page-prev]").disabled=currentPage===1; nav.querySelector("[data-page-next]").disabled=currentPage===pages;
@@ -93,6 +102,7 @@
     if (status) status.textContent = `${filtered.length} sản phẩm`;
     if (reset) reset.disabled = activeCategory === "all" && activeBrand === "all" && !searchTerms.length;
     if(!filtered.length){grid.className="product-grid empty";window.MHDesign.status(grid, "empty", "Chưa có sản phẩm phù hợp.");renderPagination(0);return;}
+    currentPage=Math.min(currentPage,Math.ceil(filtered.length/PAGE_SIZE));
     const start=(currentPage-1)*PAGE_SIZE;
     const shown=filtered.slice(start,start+PAGE_SIZE);
     grid.className="product-grid";
@@ -105,6 +115,8 @@
   function applyQuery(){
     const qs=new URLSearchParams(location.search); const c=qs.get("category"), b=document.body.dataset.brandId||qs.get("brand");
     if(c && categories.some(x=>x.key===c)) activeCategory=c;
+    const number=Number(qs.get("page"));
+    currentPage=Number.isSafeInteger(number)&&number>0?number:1;
     if (b) {
       const profile=profiles.find(item=>item.id===b||[item.name,...(item.aliases||[])].includes(b));
       const item=products.find(product=>(product.brand||"").trim()===b);

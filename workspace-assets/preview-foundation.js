@@ -30,7 +30,8 @@
   }
 
   // Read a single version per page. Normal customer requests never read draft storage.
-  const pendingCatalog = preview && params.get("mh-catalog-draft")==="1" ? draft() : {};
+  const pendingCatalog = preview && params.get("mh-catalog-draft")==="1" ? (fullDraft?.bundle?.catalog||draft()) : {};
+  let previewMedia = fullDraft?.bundle?.media?.images;
   const expected = fullDraft?.baseSHA || params.get("mh-base");
   const snapshot = expected && pendingCatalog.baseSHA===expected ? pendingCatalog : {};
   const editorSnapshot = embedded ? new Promise(resolve => {
@@ -47,6 +48,7 @@
       if (!value?.site||!types.every(type=>Array.isArray(value[type]))||! /^[a-f0-9]{40}$/.test(value.base)) return;
       window.removeEventListener("message",receive);
       clearTimeout(timeout);
+      previewMedia=Array.isArray(value.media)?value.media:undefined;
       resolve(value);
     }
     window.addEventListener("message",receive);
@@ -278,7 +280,7 @@
   }
 
   window.MHData = Object.freeze({
-    draftImage:path => preview ? window.MHMediaDraft?.imageURL(path) || "" : "",
+    draftImage:path => preview ? window.MHMediaDraft?.imageURL(path,previewMedia) || "" : "",
     fetch:request, catalog, categoryURL, previewDestination, loadReferences, categoryReferences, productReferences,
     pickImage:(...args) => window.MHMedia.pickImage(...args),
     consultation, destination, renderConsultation,

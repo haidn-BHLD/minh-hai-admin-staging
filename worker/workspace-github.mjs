@@ -9,7 +9,8 @@ const pages="https://haidn-bhld.github.io/minh-hai-admin-staging/";
 const isSHA=value=>typeof value==="string"&&/^[0-9a-f]{40}$/.test(value);
 export class GitHubUnavailable extends Error {}
 
-export function githubWorkspace(access,trusted){
+export function githubWorkspace(access,trusted,historicalGate){
+  check(!historicalGate||isSHA(historicalGate),"SHA Gate lịch sử không hợp lệ.");
   check(isSHA(trusted),"Chưa ghim Security Gate.");
   const cache=new Map();
   let remaining=39; // Reserve subrequests for authentication and session Durable Objects.
@@ -61,6 +62,22 @@ export function githubWorkspace(access,trusted){
     return historyCache.get(sha);
   }
 
+  async function provedRevision(sha){
+    if((await history(sha))?.conclusion==="success")return true;
+    if(!historicalGate||historicalGate===trusted)return false;
+    const event=sha===historicalGate?"push":"repository_dispatch";
+    const runs=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event="+event+"&per_page=40");
+    return runs.workflow_runs.some(run=>run.event===event&&run.head_sha===historicalGate&&
+      run.display_title==="Studio "+sha&&run.conclusion==="success");
+  }
+  async function recentDeployments(){
+    const data=await json(repository+"/actions/workflows/pages.yml/runs?branch=staging&event=repository_dispatch&per_page=25");
+    return data.workflow_runs.filter(run=>run.head_sha===trusted&&/^Studio [a-f0-9]{40}$/.test(run.display_title)&&
+      Number.isSafeInteger(run.id)).slice(0,12).map(run=>({
+        sha:run.display_title.slice(7),id:run.id,time:run.updated_at,status:run.status,conclusion:run.conclusion
+      }));
+  }
+
   async function readBlob(row) {
     if(!cache.has(row.sha))cache.set(row.sha,(async()=>{
       const blob=await json(repository+"/git/blobs/"+row.sha);
@@ -75,11 +92,11 @@ export function githubWorkspace(access,trusted){
     return data;
   }
   return {
-    headDetails,history,
+    headDetails,history,recentDeployments,
     async readHead(){return (await headDetails()).sha;},
     async readSnapshot(sha){
       check(isSHA(sha),"SHA không hợp lệ.");
-      check((await history(sha))?.conclusion==="success","SHA chưa qua Security Gate đã ghim.");
+      check(await provedRevision(sha),"SHA chưa qua Security Gate đã ghim.");
       const commit=await json(repository+"/git/commits/"+sha);
       check(commit.sha===sha&&isSHA(commit.tree?.sha),"Cây Git không hợp lệ.");
       const tree=await json(repository+"/git/trees/"+commit.tree.sha+"?recursive=1");
@@ -103,8 +120,7 @@ export function githubWorkspace(access,trusted){
     },
     async isDeployedAncestor(sha,base){
       if(!isSHA(sha)||!isSHA(base)||sha===base)return false;
-      const run=await history(sha);
-      if(run?.conclusion!=="success")return false;
+      if(!await provedRevision(sha))return false;
       const comparison=await json(repository+"/compare/"+sha+"..."+base+"?per_page=1");
       return comparison.merge_base_commit?.sha===sha&&comparison.status==="ahead";
     },

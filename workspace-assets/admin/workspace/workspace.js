@@ -1,6 +1,6 @@
 import {
   catalogSlug, categoryParentOptions, categoryUsage, duplicateProductDraft, moveCategory,
-  normalizeCatalogEntries, preserveProductURL, productCategoryKeys, productSlug, productSlugAliases,
+  normalizeCatalogEntries, preserveProductURL, reconcileCatalog, productCategoryKeys, productSlug, productSlugAliases,
 } from "../../catalog-model.mjs";
 
 const main = document.querySelector("main");
@@ -53,11 +53,45 @@ function localNotice() {
     : "Đang xem bản nháp lưu trên trình duyệt này. Dữ liệu công khai chưa thay đổi.";
   const notice = node("div", "", "catalog-local-notice");
   notice.append(node("p", text));
-  if (sourceChanged) notice.append(button("Cất nháp cũ và mở bản đang phục vụ", archiveCatalogDraft));
+  if (sourceChanged) notice.append(button("Cất nháp cũ và mở bản đang phục vụ", archiveCatalogDraft),
+    button("Đối chiếu để chuyển sang SHA mới",reconcileActiveDraft));
   main.append(notice);
 }
 
 const catalogArchiveKey = storeKey + "-archive";
+
+async function reconcileActiveDraft() {
+  if(busy||!sourceChanged)return;
+  try{
+    const current=window.MHWorkspaceSnapshot;
+    const raw=localStorage.getItem(storeKey);
+    if(!raw||raw!==storedDraftRaw)throw new Error("Bản nháp đã thay đổi ở tab khác. Hãy tải lại.");
+    const saved=JSON.parse(raw);
+    if(!catalogFileNames.every(kind=>Array.isArray(saved.base?.[kind])))
+      throw new Error("Bản nháp cũ không đủ dữ liệu gốc để tự đối chiếu.");
+    const {catalog,conflicts}=reconcileCatalog(saved.base,saved,current);
+    if(conflicts.length){
+      notify("Giữ nguyên bản nháp. Xung đột: "+conflicts.map(item=>item.name).slice(0,6).join(", ")+".");
+      return;
+    }
+    if(window.MHMediaDraft.list(saved.baseSHA).length||window.MHMediaDraft.removals(saved.baseSHA).length){
+      notify("Bản nháp cũ có thay đổi ảnh. Hãy lưu bản sao trước rồi chọn lại ảnh trên SHA mới.");
+      return;
+    }
+    if(!confirm("Tạo bản nháp trên SHA "+current.base.slice(0,7)+" và giữ nguyên bản nháp cũ trong kho?"))return;
+    const archive=readCatalogArchive();
+    if(!archive.some(item=>item.raw===raw)){
+      archive.push({id:crypto.randomUUID(),at:new Date().toISOString(),name:"Trước khi chuyển SHA",raw});
+      writeCatalogArchive(archive);
+    }
+    if(localStorage.getItem(storeKey)!==raw)throw new Error("Bản nháp đã thay đổi ở tab khác.");
+    localStorage.setItem(storeKey,JSON.stringify({
+      ...catalog,base:{products:current.products,categories:current.categories},baseSHA:current.base
+    }));
+    await load();
+    notify("Đã tạo bản nháp trên dữ liệu mới. Bản nháp cũ vẫn có trong kho.");
+  }catch(error){notify(error.message||"Chưa thể chuyển bản nháp. Dữ liệu gốc vẫn được giữ.");}
+}
 
 async function archiveCatalogDraft() {
   if (busy || !sourceChanged || !confirm("Giữ bản nháp cũ trong kho lưu cục bộ và mở dữ liệu đang phục vụ?")) return;
@@ -388,8 +422,10 @@ function publishControls() {
       };
       const checked=await post("check");
       if(checked.valid!==true||checked.base!==sha)throw new Error("Kết quả kiểm tra không khớp bản nháp.");
+      const usage=checked.capacity;
+      const usageText=usage?" Bản mới: "+usage.files+"/"+usage.maxFiles+" tệp, "+usage.bytes+"/"+usage.maxBytes+" byte.":"";
       const removals=checked.removed?.length?" Gỡ "+checked.removed.length+" ảnh: "+checked.removed.map(path=>path.split("/").at(-1)).join(", ")+".":"";
-      if(!confirm("Xuất bản staging "+checked.products+" sản phẩm và "+checked.categories+" danh mục từ SHA "+sha.slice(0,7)+"?"+removals))return;
+      if(!confirm("Xuất bản staging "+checked.products+" sản phẩm và "+checked.categories+" danh mục từ SHA "+sha.slice(0,7)+"?"+removals+usageText))return;
       if(captured!==localStorage.getItem(storeKey))throw new Error("Bản nháp đã đổi ở tab khác.");
       const result=await post("publish");
       notify((result.status==="queued"?"Đã commit và gửi triển khai ":"Đã commit, cần kiểm tra triển khai ")+result.sha.slice(0,7));
@@ -403,14 +439,24 @@ function publishControls() {
   return controls;
 }
 
-function frameControls(record={},field,label) {
+function frameControls(record={},field,label,onChange) {
   const details=node("details","","wide");
   details.append(node("summary",label));
+  const frame={...record};
+  function install(control,key,numeric=false) {
+    if(!onChange){control.name=field+"_"+key;return;}
+    control.addEventListener("change",()=>{
+      if(!control.validity.valid)return;
+      if(control.value==="")delete frame[key];
+      else frame[key]=numeric?control.valueAsNumber:control.value;
+      onChange({...frame});
+    });
+  }
   const fitChoices=[["","Theo thiết kế"],["cover","Phủ kín"],["contain","Giữ toàn ảnh"]];
   const ratios=[["","Theo thiết kế"],["1:1","Vuông"],["4:3","4:3"],["3:2","3:2"],["16:9","16:9"]];
   for(const [key,title,items] of [["fit","Kiểu vừa ảnh",fitChoices],["ratio","Tỷ lệ khung",ratios]]){
     const control=node("select");
-    control.name=field+"_"+key;
+    install(control,key);
     control.append(...items.map(([value,text])=>new Option(text,value)));
     control.value=record[key]||"";
     const wrapper=node("label",title);
@@ -422,7 +468,7 @@ function frameControls(record={},field,label) {
     input.type="number";
     input.min="0"; input.max="100"; input.step="1";
     input.placeholder="Mặc định";
-    input.name=field+"_"+key;
+    install(input,key,true);
     input.value=record[key]??"";
     const wrapper=node("label",label);
     wrapper.append(input);
@@ -854,6 +900,12 @@ function mediaLibrary() {
   const snapshot=window.MHWorkspaceSnapshot;
   const panel=node("section","","panel");
   panel.append(node("h2","Thư viện ảnh"),publishControls());
+  const budget=snapshot.capacity;
+  if(budget)panel.append(node("p",
+    "Bản đang phục vụ: "+budget.files+"/"+budget.maxFiles+" tệp nội dung · "+
+    new Intl.NumberFormat("vi").format(budget.bytes)+" / "+new Intl.NumberFormat("vi").format(budget.maxBytes)+" byte."));
+  panel.append(node("p","Ảnh chờ gỡ chỉ được áp dụng sau khi bản nháp thay thế hoặc bỏ hết tham chiếu."));
+
   const add=button("Thêm ảnh nháp",()=>window.MHMedia.pickImage("",()=>render()),"primary");
   add.disabled=sourceChanged;
   const search=node("input");
@@ -971,6 +1023,26 @@ async function recoveryCenter() {
         [result.at,result.reason,result.status].filter(Boolean).join(" · ")));
       if (list.textContent.trim()) panel.append(node("h3","Phiên đã đóng gần đây"),list);
     }
+    const publication=await fetch("/api/workspace/recovery",{cache:"no-store",redirect:"error"});
+    if(!panel.isConnected)return;
+    if(!publication.ok){panel.append(node("p","Chưa xác minh được lịch sử triển khai. Mở trang trạng thái để thử lại."));return;}
+    const deployments=await publication.json();
+    if(!panel.isConnected)return;
+    panel.append(node("h3","Triển khai gần đây"),
+      node("p","SHA trên GitHub: "+deployments.head),
+      node("p","SHA đang phục vụ: "+deployments.serving));
+    const runs=node("ul");
+    for(const run of deployments.history||[]){
+      if(!Number.isSafeInteger(run.id))continue;
+      const row=node("li");
+      const verdict=run.conclusion==="success"?"Actions thành công":run.conclusion==="failure"?"Actions thất bại":
+        run.status==="in_progress"?"Đang chạy":run.status==="queued"?"Đang chờ":"Chưa xác nhận";
+      row.append(studioLink(run.sha.slice(0,7)+" · "+verdict,
+        "https://github.com/haidn-BHLD/minh-hai-admin-staging/actions/runs/"+run.id));
+      runs.append(row);
+    }
+    if(!runs.childElementCount)runs.append(node("li","Chưa có lần chạy được xác minh trên Gate này."));
+    panel.append(runs);
   } catch (error) {
     if (panel.isConnected) status.textContent=error.message;
   }
@@ -1101,7 +1173,14 @@ function productListEditors(product) {
           else galleryDraft[index]={image:next,alt:alt.value};
           drawGallery();
         })),up,down,button("Bỏ ảnh",()=>{galleryDraft.splice(index,1);drawGallery();}));
-      gallery.append(row);
+      const crop=frameControls(typeof item==="string"?undefined:item.frame,"","Khung ảnh "+(index+1),frame=>{
+        const current=galleryDraft[index];
+        const entry=typeof current==="string"?{image:current}:{...current};
+        if(Object.keys(frame).length)entry.frame=frame;
+        else delete entry.frame;
+        galleryDraft[index]=entry;
+      });
+      gallery.append(row,crop);
     });
     const add=button("Thêm ảnh thư viện",()=>window.MHData.pickImage("",path=>{
       if(path&&!galleryDraft.some(item=>(typeof item==="string"?item:item.image)===path)){

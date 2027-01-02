@@ -161,3 +161,35 @@ export function brandProfile(product, profiles = []) {
 export function profileLabel(product, profiles) {
   return brandProfile(product, profiles)?.name || String(product.brand || "").trim();
 }
+
+// Compare records by their stable identity. A conflict never returns a draft
+// ready to save, so the original remains available for manual reconciliation.
+export function reconcileCatalog(base, draft, live) {
+  const conflicts=[], catalog={};
+  const stable=value=>value===undefined?"":JSON.stringify(value,(_key,item)=>
+    item&&typeof item==="object"&&!Array.isArray(item)
+      ?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+  for(const kind of ["products","categories"]){
+    const [before,edited,current]=[base,draft,live].map(value=>normalizeCatalogEntries(kind,value[kind]));
+    const identify=item=>catalogId(kind,item);
+    const maps=[before,edited,current].map(items=>new Map(items.map(item=>[identify(item),item])));
+    const [original,local,remote]=maps;
+    const selected=new Map();
+    for(const id of new Set([...original.keys(),...local.keys(),...remote.keys()])){
+      const old=original.get(id), a=local.get(id), b=remote.get(id);
+      if(stable(a)===stable(old)) selected.set(id,b);
+      else if(stable(b)===stable(old)||stable(a)===stable(b)) selected.set(id,a);
+      else conflicts.push({kind,id,name:a?.name||b?.name||old?.name||id});
+    }
+    const common=before.map(identify).filter(id=>local.has(id)&&remote.has(id));
+    const order=items=>items.map(identify).filter(id=>common.includes(id)).join("\n");
+    const localMoved=order(edited)!==common.join("\n");
+    const remoteMoved=order(current)!==common.join("\n");
+    if(localMoved&&remoteMoved&&order(edited)!==order(current)){
+      conflicts.push({kind,id:"order",name:"Thứ tự bản ghi"});
+    }
+    const orderOfIDs=[...new Set([...(localMoved?edited:current).map(identify),...current.map(identify),...edited.map(identify)])];
+    catalog[kind]=orderOfIDs.map(id=>selected.get(id)).filter(Boolean);
+  }
+  return {catalog:conflicts.length?null:catalog,conflicts};
+}
